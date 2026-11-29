@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 
-<title>ShopPilot V10</title>
+<title>ShopPilot V11</title>
 
   <style>
 *{box-sizing:border-box}
@@ -67,7 +67,7 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
 
 <body>
 <header>
-<title>ShopPilot V10</title>
+<title>ShopPilot V11</title>
 <p>Gestion intelligente de votre boutique</p>
 </header>
 <main>
@@ -92,6 +92,10 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
 
 <button onclick="show('reapprovisionnement')">
   📦 Réapprovisionner V8
+</button>
+
+<button onclick="window.open('catalogue-auto-tech.html','_blank','noopener')">
+  Catalogue Auto Tech Pro
 </button>
 
   
@@ -469,7 +473,7 @@ render();alert("Restauration terminée !");
 function exportCSV(){
 let rows=[["Date","Client","Produit","Quantité","Total","Paiement"],...get("ventes").map(v=>[v.date,v.client,v.produit,v.quantite,v.total,v.paiement])];
 let csv="\uFEFF"+rows.map(r=>r.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");
-download("ShopPilot-rapport-V10.csv",csv,"text/csv;charset=utf-8");
+download("ShopPilot-rapport-V11.csv",csv,"text/csv;charset=utf-8");
 }
 render();
   
@@ -1060,8 +1064,8 @@ try {
 }
 
 for (const [texte, creer] of [
-  ["Créer un compte V10", true],
-  ["Connexion V10", false]
+  ["Créer un compte V11", true],
+  ["Connexion V11", false]
 ]) {
   const bouton = document.createElement("button");
   bouton.type = "button";
@@ -1108,7 +1112,7 @@ authForm.addEventListener("submit", async event => {
       mettreAJourCompte();
     } else {
       authMessage.textContent =
-        "Vérifiez votre boîte e-mail et les indésirables. Si vous recevez un lien de confirmation, ouvrez-le, puis revenez dans ShopPilot et appuyez sur Connexion V10.";
+        "Vérifiez votre boîte e-mail et les indésirables. Si vous recevez un lien de confirmation, ouvrez-le, puis revenez dans ShopPilot et appuyez sur Connexion V11.";
     }
   } catch (error) {
     authMessage.textContent = "Impossible de continuer. " +

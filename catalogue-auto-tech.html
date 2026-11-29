@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Catalogue professionnel Auto Tech : demandez un devis pour le démarrage, l’allumage et l’éclairage automobile.">
+  <title>Auto Tech — Catalogue professionnel</title>
+  <style>
+    :root{color-scheme:light;--navy:#102a43;--blue:#174b8a;--teal:#0c766e;--paper:#f4f7fb;--ink:#17243a;--muted:#5c6b7a;--line:#d8e1eb}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 Arial,sans-serif}
+    a{color:var(--blue)}
+    header{background:linear-gradient(135deg,#102a43,#174b8a);color:white;padding:30px 18px 42px}
+    .wrap{max-width:960px;margin:auto}
+    .brand{font-size:13px;font-weight:bold;letter-spacing:.12em;text-transform:uppercase;color:#c9dcf4}
+    h1{font-size:clamp(30px,7vw,48px);line-height:1.08;margin:10px 0}
+    header p{max-width:650px;margin:0;color:#e6eff9}
+    main{max-width:960px;margin:-20px auto 32px;padding:0 14px}
+    .box{background:white;border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px;box-shadow:0 8px 25px #102a430d}
+    h2{margin:0 0 12px;color:var(--navy);font-size:24px}
+    h3{margin:0 0 5px;color:var(--navy)}
+    .intro{font-size:18px}
+    .notice{border-left:4px solid #e1a32b;background:#fff8e7;padding:12px 14px;border-radius:8px;color:#60490f}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+    .category{border:1px solid var(--line);border-radius:12px;padding:15px;background:#fbfdff}
+    .category p{margin:6px 0 0;color:var(--muted)}
+    label{display:block;font-weight:700;margin:12px 0 5px}
+    input,select,textarea{font:inherit;width:100%;padding:12px;border:1px solid #bdc9d6;border-radius:9px;background:white;color:var(--ink)}
+    textarea{min-height:90px;resize:vertical}
+    .formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+    .wide{grid-column:1/-1}
+    button,.button{display:inline-block;border:0;border-radius:9px;padding:13px 16px;background:#147d57;color:white;font-weight:700;text-decoration:none;font:inherit;cursor:pointer;text-align:center}
+    .secondary{background:var(--blue)}
+    .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+    .contact{display:flex;flex-wrap:wrap;gap:12px 22px}
+    .contact a{font-weight:700;text-decoration:none}
+    footer{text-align:center;color:var(--muted);padding:0 16px 28px;font-size:14px}
+    @media(max-width:560px){.formgrid{grid-template-columns:1fr}.wide{grid-column:auto}.box{padding:16px}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="brand">Auto Tech · Novaluis Shopping · Offre professionnelle</div>
+      <h1>Des pièces auto adaptées à votre activité</h1>
+      <p>Garages, électriciens auto et magasins de pièces : envoyez votre besoin pour recevoir une proposition adaptée.</p>
+    </div>
+  </header>
+  <main>
+    <section class="box">
+      <p class="intro">Une sélection à construire avec vous pour le démarrage, l’allumage et l’équipement électrique automobile.</p>
+      <p class="notice"><strong>Avant commande :</strong> les références, compatibilités, prix, stocks et délais sont vérifiés puis confirmés sur le devis. Les marques citées sont des pistes de sélection, sans partenariat revendiqué.</p>
+    </section>
+
+    <section class="box" aria-labelledby="familles">
+      <h2 id="familles">Familles de produits</h2>
+      <div class="grid">
+        <article class="category"><h3>Démarrage</h3><p>Boosters de démarrage et accessoires. À préciser : tension, capacité, format, marque et garantie souhaités.</p></article>
+        <article class="category"><h3>Allumage</h3><p>Bougies d’allumage. Bosch, NGK et BERU peuvent être étudiées selon la référence et le véhicule. Culot court ou long à préciser.</p></article>
+        <article class="category"><h3>Éclairage et électricité</h3><p>Accessoires électriques et éclairage d’habitacle, y compris certaines options LED ou USB, selon disponibilité.</p></article>
+      </div>
+    </section>
+
+    <section class="box" aria-labelledby="devis">
+      <h2 id="devis">Demander un devis professionnel</h2>
+      <p>Remplissez les informations utiles. Votre demande sera préparée dans WhatsApp pour envoi à Auto Tech.</p>
+      <form id="quoteForm">
+        <div class="formgrid">
+          <div><label for="company">Entreprise *</label><input id="company" name="company" autocomplete="organization" required></div>
+          <div><label for="contact">Nom du contact *</label><input id="contact" name="contact" autocomplete="name" required></div>
+          <div><label for="phone">Téléphone *</label><input id="phone" name="phone" type="tel" autocomplete="tel" required></div>
+          <div><label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="email"></div>
+          <div><label for="destination">Ville et pays de livraison *</label><input id="destination" name="destination" autocomplete="shipping country-name" required></div>
+          <div><label for="family">Produit recherché *</label><select id="family" name="family" required><option value="">Choisir une famille</option><option>Démarrage / booster</option><option>Bougies d’allumage</option><option>Éclairage et électricité</option><option>Autre pièce ou accessoire</option></select></div>
+          <div><label for="reference">Marque ou référence recherchée</label><input id="reference" name="reference" placeholder="Référence, marque, caractéristiques"></div>
+          <div><label for="quantity">Quantité souhaitée *</label><input id="quantity" name="quantity" type="number" min="1" step="1" value="1" required></div>
+          <div class="wide"><label for="vehicle">Véhicule concerné (si nécessaire)</label><input id="vehicle" name="vehicle" placeholder="Marque, modèle, année, moteur"></div>
+          <div class="wide"><label for="details">Précisions</label><textarea id="details" name="details" placeholder="Votre besoin, votre échéance ou toute information utile"></textarea></div>
+        </div>
+        <div class="actions"><button type="submit">Préparer ma demande sur WhatsApp</button></div>
+      </form>
+    </section>
+
+    <section class="box">
+      <h2>Contacter Auto Tech</h2>
+      <div class="contact">
+        <a href="https://wa.me/33780845578">WhatsApp : +33 7 80 84 55 78</a>
+        <a href="mailto:francedavo56@gmail.com">francedavo56@gmail.com</a>
+        <a href="https://novaluis-shopping.myshopify.com/" target="_blank" rel="noopener">Boutique Novaluis Shopping</a>
+      </div>
+      <p class="actions"><a class="button secondary" href="https://novaluis-shoppilot-bt2h.netlify.app/" target="_blank" rel="noopener">Ouvrir ShopPilot V11 — gestion des stocks</a></p>
+    </section>
+  </main>
+  <footer>Auto Tech · Catalogue professionnel provisoire · Prix, disponibilité et compatibilité confirmés sur devis.</footer>
+  <script>
+    document.getElementById("quoteForm").addEventListener("submit", function(event) {
+      event.preventDefault();
+      if (!this.reportValidity()) return;
+      const data = new FormData(this);
+      const fields = [
+        ["Entreprise", data.get("company")], ["Contact", data.get("contact")],
+        ["Téléphone", data.get("phone")], ["E-mail", data.get("email") || "Non indiqué"],
+        ["Livraison", data.get("destination")], ["Produit", data.get("family")],
+        ["Marque/référence", data.get("reference") || "À définir"],
+        ["Quantité souhaitée", data.get("quantity")],
+        ["Véhicule", data.get("vehicle") || "Non précisé"],
+        ["Précisions", data.get("details") || "Aucune"]
+      ];
+      const message = "Bonjour Auto Tech, je souhaite recevoir un devis professionnel.\n\n" +
+        fields.map(([label, value]) => label + " : " + String(value).trim()).join("\n") +
+        "\n\nMerci de confirmer la référence compatible, le prix, le stock et le délai avant commande.";
+      window.location.href = "https://wa.me/33780845578?text=" + encodeURIComponent(message);
+    });
+  </script>
+</body>
+</html>
