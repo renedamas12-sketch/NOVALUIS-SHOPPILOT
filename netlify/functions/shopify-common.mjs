@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const SHOPIFY_API_VERSION = "2026-10";
-export const SHOPIFY_SCOPES = "write_products,write_inventory,read_locations";
+export const SHOPIFY_SCOPES = "read_products,write_products,read_inventory,write_inventory,read_locations";
 
 export function reply(statusCode, body, headers = {}) {
   return {
