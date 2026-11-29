@@ -94,6 +94,8 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
   📦 Réapprovisionner V8
 </button>
 
+<button onclick="window.location.href='shopify-sync.html'">Synchroniser Shopify</button>
+
 <button onclick="window.open('catalogue-auto-tech.html','_blank','noopener')">
   Catalogue Auto Tech Pro
 </button>
@@ -117,6 +119,8 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
 <div class="panel">
 <label>Nom du produit</label>
 <input id="nomProduit" placeholder="Ex : Ordinateur HP">
+<label>SKU / Référence unique (utile pour Shopify)</label>
+<input id="skuProduit" placeholder="Ex : HP-15-001">
 <label>Prix d'achat</label>
 <input id="achat" type="number" min="0" step="0.01">
 <label>Prix de vente</label>
@@ -340,12 +344,23 @@ async function ajouterProduit(){
     return;
   }
 
-  const produit={id:String(uid()),nom,prix,achat,stock};
+  const produit={id:String(uid()),nom,sku:el("skuProduit").value.trim(),prix,achat,stock};
   let p=get("produits");
   p.push(produit);
   await save("produits",p);
   render();
   alert("Produit ajouté et enregistré");
+}
+  
+async function modifierSKU(id){
+  const produits=get("produits"),produit=produits.find(x=>String(x.id)===String(id));
+  if(!produit)return alert("Produit introuvable");
+  const sku=prompt("SKU / référence unique du produit :",produit.sku||"");
+  if(sku===null)return;
+  produit.sku=sku.trim();
+  await save("produits",produits);
+  render();
+  alert("SKU enregistré.");
 }
   
 function ajouterClient(){
@@ -423,7 +438,7 @@ el("stats").innerHTML=[
 ["Commandes payées",co.filter(x=>x.statut==="Payée").length]
 ].map(x=>'<div class="card">'+esc(x[0])+'<p><strong>'+x[1]+'</strong></p></div>').join("");
 el("statistiques").textContent=s.connues+" vente(s) avec coût d'achat connu sur "+s.ventes+". Les autres bénéfices ne sont pas encore calculables.";
-el("listeProduits").innerHTML=table(["Produit","Achat","Vente","Stock","Marge/unité"],p.map(x=>[esc(x.nom),x.achat===undefined?"À saisir":money(x.achat),money(x.prix),esc(x.stock),x.achat===undefined?"Inconnue":money(x.prix-x.achat)]));
+el("listeProduits").innerHTML=table(["Produit","SKU","Achat","Vente","Stock","Marge/unité","Action"],p.map(x=>[esc(x.nom),esc(x.sku||"À définir"),x.achat===undefined?"À saisir":money(x.achat),money(x.prix),esc(x.stock),x.achat===undefined?"Inconnue":money(x.prix-x.achat),'<button onclick="modifierSKU(\''+String(x.id)+'\')">SKU</button>']));
 el("listeClients").innerHTML=table(["Nom","Téléphone","Adresse"],c.map(x=>[esc(x.nom),esc(x.telephone),esc(x.adresse)]));
 options("produitCommande",p);options("produitVente",p);options("clientCommande",c);
 el("listeCommandes").innerHTML=table(["Client","Produit","Total","Statut","Action"],co.map(x=>[
