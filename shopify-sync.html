@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShopPilot — Synchronisation Shopify</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#17243a;font:16px/1.5 Arial,sans-serif}
+    header{background:#123b86;color:#fff;padding:20px}main{max-width:760px;margin:auto;padding:16px}
+    .panel{background:#fff;border-radius:12px;padding:18px;margin:14px 0;box-shadow:0 2px 8px #0000000b}
+    input,select,button{font:inherit;padding:12px;border-radius:8px}input,select{width:100%;border:1px solid #ccd5e3;margin:8px 0 14px}
+    button,.link{background:#123b86;color:#fff;border:0;text-decoration:none;display:inline-block;margin:6px 4px 6px 0;cursor:pointer}
+    button:disabled{opacity:.55;cursor:not-allowed}.secondary{background:#52647a}.status{padding:12px;background:#eef4fb;border-radius:8px;white-space:pre-wrap}
+    .warning{border-left:4px solid #d99b19;padding-left:12px}.hidden{display:none}
+  </style>
+</head>
+<body>
+  <header><h1>Synchronisation Shopify</h1><p>Reliez votre boutique à ShopPilot V11.</p></header>
+  <main>
+    <p><a class="link" href="index.html">← Retour à ShopPilot</a></p>
+    <section class="panel" id="connectPanel">
+      <h2>Connexion de la boutique</h2>
+      <p>Connectez-vous d’abord à votre compte commerçant ShopPilot dans l’application.</p>
+      <label for="shopDomain">Domaine Shopify (.myshopify.com)</label>
+      <input id="shopDomain" value="novaluis-shopping.myshopify.com" autocomplete="url">
+      <button id="connectButton">Connecter Shopify</button>
+    </section>
+
+    <section class="panel hidden" id="syncPanel">
+      <h2 id="shopTitle">Boutique connectée</h2>
+      <label for="locationSelect">Lieu Shopify pour les quantités de stock</label>
+      <select id="locationSelect"></select>
+      <p class="warning">Les correspondances se font avec le SKU unique. Shopify → ShopPilot importe produits, prix et stock. ShopPilot → Shopify met à jour le prix et le stock des SKU trouvés. Le stock envoyé concerne uniquement le lieu sélectionné. Les SKU absents ou en doublon sont ignorés.</p>
+      <button id="fromShopifyButton">Importer Shopify → ShopPilot</button>
+      <button id="toShopifyButton">Envoyer ShopPilot → Shopify</button>
+    </section>
+    <section class="panel"><div class="status" id="status" role="status">Chargement…</div></section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    const supabase = window.supabase.createClient(
+      "https://nquqlrdqiibcvflmzoiv.supabase.co",
+      "sb_publishable_ovlXOGeQ5Umej6DwRPT7mQ_qeklV1nb"
+    );
+    const statusBox = document.getElementById("status");
+    const connectPanel = document.getElementById("connectPanel");
+    const syncPanel = document.getElementById("syncPanel");
+    const locationSelect = document.getElementById("locationSelect");
+    let session = null;
+    let connectedShop = "";
+
+    async function callShopify(action, extra = {}) {
+      if (!session?.access_token) throw new Error("Connectez-vous d’abord à ShopPilot V11.");
+      const response = await fetch("/.netlify/functions/shopify-sync", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ action, ...extra })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "La demande a échoué.");
+      return data;
+    }
+
+    function setBusy(busy) {
+      document.querySelectorAll("button").forEach(button => button.disabled = busy);
+    }
+
+    async function loadStatus() {
+      try {
+        const result = await callShopify("status");
+        if (!result.connected) {
+          connectPanel.classList.remove("hidden");
+          syncPanel.classList.add("hidden");
+          statusBox.textContent = "Aucune boutique Shopify n’est encore connectée.";
+          return;
+        }
+        connectedShop = result.shop;
+        document.getElementById("shopTitle").textContent = "Connecté à " + connectedShop;
+        locationSelect.replaceChildren();
+        for (const location of result.locations || []) {
+          const option = document.createElement("option");
+          option.value = location.id;
+          option.textContent = location.name;
+          locationSelect.append(option);
+        }
+        if (!result.locations?.length) throw new Error("Aucun lieu actif trouvé dans Shopify.");
+        locationSelect.value = result.locationId || result.locations[0].id;
+        connectPanel.classList.add("hidden");
+        syncPanel.classList.remove("hidden");
+        statusBox.textContent = result.locationId
+          ? "Boutique connectée. Vérifiez le lieu sélectionné avant chaque synchronisation."
+          : "Choisissez le lieu Shopify à synchroniser. Les quantités d’autres lieux ne seront pas modifiées.";
+      } catch (error) {
+        connectPanel.classList.remove("hidden");
+        syncPanel.classList.add("hidden");
+        statusBox.textContent = error.message;
+      }
+    }
+
+    document.getElementById("connectButton").onclick = async () => {
+      setBusy(true);
+      try {
+        const response = await fetch("/.netlify/functions/shopify-auth-start", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ shop: document.getElementById("shopDomain").value.trim() })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Impossible de démarrer la connexion.");
+        window.location.assign(data.authorizationUrl);
+      } catch (error) {
+        statusBox.textContent = error.message;
+        setBusy(false);
+      }
+    };
+
+    locationSelect.onchange = async () => {
+      setBusy(true);
+      try {
+        await callShopify("set_location", { locationId: locationSelect.value });
+        statusBox.textContent = "Lieu Shopify enregistré.";
+      } catch (error) { statusBox.textContent = error.message; }
+      finally { setBusy(false); }
+    };
+
+    document.getElementById("fromShopifyButton").onclick = async () => {
+      if (!confirm("Importer depuis Shopify ? Les produits ayant le même SKU seront mis à jour dans ShopPilot ; les autres seront ajoutés. Aucun produit ne sera supprimé.")) return;
+      setBusy(true);
+      statusBox.textContent = "Import depuis Shopify en cours…";
+      try {
+        const result = await callShopify("from_shopify");
+        statusBox.textContent = `${result.message}\nAjoutés : ${result.imported}\nMis à jour : ${result.updated}\nIgnorés (SKU absent, doublon ou stock indisponible) : ${result.skipped}`;
+      } catch (error) { statusBox.textContent = error.message; }
+      finally { setBusy(false); }
+    };
+
+    document.getElementById("toShopifyButton").onclick = async () => {
+      if (!confirm("Envoyer vers Shopify les prix et stocks ShopPilot des produits associés par SKU ? Les quantités disponibles du lieu sélectionné seront remplacées. Les SKU absents ou en doublon seront ignorés.")) return;
+      setBusy(true);
+      statusBox.textContent = "Envoi vers Shopify en cours…";
+      try {
+        const result = await callShopify("to_shopify");
+        statusBox.textContent = `${result.message}\nGroupes de prix mis à jour : ${result.updatedPriceGroups}\nStocks mis à jour : ${result.updatedStocks}\nIgnorés : ${result.skipped}`;
+      } catch (error) { statusBox.textContent = error.message; }
+      finally { setBusy(false); }
+    };
+
+    (async () => {
+      const { data, error } = await supabase.auth.getSession();
+      if (error || !data.session) {
+        statusBox.textContent = "Ouvrez ShopPilot V11, connectez-vous à votre compte commerçant, puis revenez ici.";
+        return;
+      }
+      session = data.session;
+      const params = new URLSearchParams(window.location.search);
+      if (params.has("error")) statusBox.textContent = "Connexion Shopify : " + params.get("error");
+      else if (params.get("connected") === "1") statusBox.textContent = "Shopify connecté. Chargement des lieux…";
+      await loadStatus();
+    })();
+  </script>
+</body>
+</html>
