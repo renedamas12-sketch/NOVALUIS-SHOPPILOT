@@ -11,10 +11,10 @@ Cette intégration synchronise manuellement les produits qui ont un SKU unique d
 - URL de l’application : `https://novaluis-shoppilot-bt2h.netlify.app/`
 - Intégrer l’application dans l’interface administrateur Shopify : désactivé
 - URL de redirection autorisée : `https://novaluis-shoppilot-bt2h.netlify.app/.netlify/functions/shopify-auth-callback`
-- Portées : `write_products,write_inventory,read_locations`
+- Portées : `read_products,write_products,read_inventory,write_inventory,read_locations`
 - Flux d’installation hérité : désactivé
 
-`write_products` et `write_inventory` autorisent la mise à jour des prix et stocks; `read_locations` sert à sélectionner l’emplacement de stock. L’application n’accède pas aux commandes ou aux données clients.
+`read_products` et `read_inventory` permettent de lire les variantes et quantités; `write_products` et `write_inventory` permettent de mettre à jour prix et stocks; `read_locations` sert à choisir le lieu de stock. L’application n’accède pas aux commandes ou aux données clients.
 
 Après création, conserver le Client ID et le Client secret uniquement dans les variables d’environnement Netlify. Ne jamais les mettre dans `index.html`, une capture d’écran ou un dépôt Git.
 
