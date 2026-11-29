@@ -98,6 +98,8 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
   Catalogue Auto Tech Pro
 </button>
 
+<button onclick="show('shopify')">🛍️ Shopify</button>
+
   
 </nav>
 
@@ -259,6 +261,32 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
   <button onclick="reapprovisionnerStock()">
     📦 Réapprovisionner
   </button>
+</section>
+
+<!-- SHOPPILOT V11 : CONNEXION SHOPIFY (OAuth côté serveur) -->
+<section id="shopify">
+  <h2>Connexion Shopify</h2>
+
+  <div class="panel">
+    <p id="shopifyStatut" role="status">Vérification de la connexion…</p>
+
+    <form id="shopifyConnexion" hidden>
+      <label for="shopifyDomaine">Adresse de votre boutique Shopify</label>
+      <input id="shopifyDomaine" placeholder="ma-boutique.myshopify.com"
+             autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      <button type="submit">Connecter ma boutique Shopify</button>
+      <p><small>Vous serez redirigé vers Shopify pour autoriser ShopPilot.
+      Le jeton d'accès reste sur le serveur : il n'est jamais enregistré dans ce navigateur.</small></p>
+    </form>
+
+    <div id="shopifyActions" hidden>
+      <button type="button" id="shopifyVoirProduits">Afficher les produits Shopify</button>
+      <button type="button" id="shopifyImporter">Importer dans ShopPilot</button>
+      <button type="button" class="danger" id="shopifyDeconnexion">Déconnecter Shopify</button>
+    </div>
+  </div>
+
+  <div class="panel scroll" id="shopifyProduits" hidden></div>
 </section>
 
 </main>
@@ -1137,6 +1165,156 @@ logoutButton.onclick = async () => {
     logoutButton.disabled = false;
   }
 };
+</script>
+<script>
+/* SHOPPILOT V11 - CONNEXION SHOPIFY
+   Toute la logique OAuth et le jeton Shopify restent côté serveur (fonctions Netlify).
+   Le navigateur ne reçoit qu'un cookie de session HttpOnly, illisible en JavaScript. */
+(function(){
+  const statut = el("shopifyStatut");
+  const formulaire = el("shopifyConnexion");
+  const actions = el("shopifyActions");
+  const zoneProduits = el("shopifyProduits");
+  let produitsShopify = [];
+
+  const raisons = {
+    boutique_invalide: "Adresse de boutique invalide. Utilisez le format ma-boutique.myshopify.com.",
+    signature_invalide: "La signature Shopify est invalide. Connexion refusée par sécurité.",
+    etat_invalide: "La vérification de sécurité a échoué ou a expiré. Recommencez la connexion depuis ce navigateur.",
+    requete_expiree: "La réponse de Shopify a expiré. Recommencez la connexion.",
+    requete_invalide: "Réponse Shopify incomplète. Recommencez la connexion.",
+    autorisation_refusee: "L'autorisation a été refusée dans Shopify.",
+    echange_refuse: "Shopify a refusé l'échange d'autorisation. Vérifiez la configuration de l'application.",
+    portees_insuffisantes: "Shopify n'a pas accordé toutes les autorisations nécessaires.",
+    configuration: "La connexion Shopify n'est pas encore configurée sur le serveur.",
+    erreur_serveur: "Erreur serveur pendant la connexion Shopify. Réessayez plus tard."
+  };
+
+  function normaliserBoutique(valeur){
+    let v = String(valeur || "").trim().toLowerCase();
+    v = v.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (v && !v.includes(".")) v += ".myshopify.com";
+    return /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(v) ? v : null;
+  }
+
+  function afficherEtat(donnees){
+    const connecte = Boolean(donnees && donnees.connected);
+    formulaire.hidden = connecte;
+    actions.hidden = !connecte;
+    if (!connecte) {
+      zoneProduits.hidden = true;
+      produitsShopify = [];
+    }
+    if (connecte) {
+      statut.textContent = "Connecté à Shopify : " +
+        (donnees.shopName ? donnees.shopName + " (" + donnees.shop + ")" : donnees.shop);
+    } else if (donnees && donnees.error) {
+      statut.textContent = donnees.error;
+    } else {
+      statut.textContent = "Aucune boutique Shopify connectée.";
+    }
+  }
+
+  async function chargerStatut(){
+    try {
+      const r = await fetch("/api/shopify/status", { credentials: "same-origin", cache: "no-store" });
+      afficherEtat(await r.json());
+    } catch {
+      afficherEtat({ connected: false, error: "Service Shopify injoignable. Vérifiez votre connexion Internet." });
+    }
+  }
+
+  async function chargerProduits(){
+    statut.textContent = "Chargement des produits Shopify…";
+    const r = await fetch("/api/shopify/products", { credentials: "same-origin", cache: "no-store" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      if (r.status === 401) afficherEtat({ connected: false, error: d.error });
+      else statut.textContent = d.error || "Impossible de lire les produits Shopify.";
+      return null;
+    }
+    produitsShopify = Array.isArray(d.products) ? d.products : [];
+    zoneProduits.hidden = false;
+    zoneProduits.innerHTML = "<h3>Produits Shopify (" + produitsShopify.length + ")</h3>" +
+      table(["Produit", "Statut", "Prix", "Stock"], produitsShopify.map(p => [
+        esc(p.titre), esc(p.statut),
+        esc(new Intl.NumberFormat("fr-FR", { style: "currency", currency: p.devise || "EUR" }).format(p.prix || 0)),
+        esc(p.stock)
+      ]));
+    await chargerStatut();
+    return produitsShopify;
+  }
+
+  formulaire.addEventListener("submit", e => {
+    e.preventDefault();
+    const boutique = normaliserBoutique(el("shopifyDomaine").value);
+    if (!boutique) {
+      statut.textContent = raisons.boutique_invalide;
+      return;
+    }
+    window.location.href = "/api/shopify/auth?shop=" + encodeURIComponent(boutique);
+  });
+
+  el("shopifyVoirProduits").onclick = () => chargerProduits().catch(() => {
+    statut.textContent = "Impossible de lire les produits Shopify.";
+  });
+
+  el("shopifyImporter").onclick = async () => {
+    try {
+      const liste = produitsShopify.length ? produitsShopify : await chargerProduits();
+      if (!liste) return;
+      const produits = get("produits");
+      const dejaImportes = new Set(produits.map(p => p.shopifyId).filter(Boolean));
+      const nouveaux = liste.filter(p => !dejaImportes.has(p.id));
+      if (!nouveaux.length) { alert("Tous les produits Shopify sont déjà dans ShopPilot."); return; }
+      const autresDevises = nouveaux.some(p => p.devise && p.devise !== "EUR");
+      if (!confirm("Importer " + nouveaux.length + " produit(s) Shopify dans ShopPilot ?" +
+        (autresDevises ? "\n\nAttention : certains prix ne sont pas en euros." : "") +
+        "\n\nLe prix d'achat restera à saisir.")) return;
+      nouveaux.forEach(p => produits.push({
+        id: uid(),
+        nom: p.titre,
+        prix: Number(p.prix) || 0,
+        stock: Math.max(0, Math.trunc(Number(p.stock) || 0)),
+        shopifyId: p.id
+      }));
+      await save("produits", produits);
+      render();
+      alert(nouveaux.length + " produit(s) importé(s) depuis Shopify.");
+    } catch {
+      alert("Import Shopify impossible.");
+    }
+  };
+
+  el("shopifyDeconnexion").onclick = async () => {
+    if (!confirm("Déconnecter la boutique Shopify de ShopPilot ?")) return;
+    try {
+      const r = await fetch("/api/shopify/disconnect", { method: "POST", credentials: "same-origin" });
+      if (!r.ok) throw new Error();
+      afficherEtat({ connected: false });
+      statut.textContent = "Boutique Shopify déconnectée.";
+    } catch {
+      statut.textContent = "Déconnexion Shopify impossible. Réessayez.";
+    }
+  };
+
+  // Retour depuis Shopify : message puis nettoyage de l'adresse.
+  const params = new URLSearchParams(window.location.search);
+  const retour = params.get("shopify");
+  if (retour) {
+    const raison = params.get("raison");
+    params.delete("shopify"); params.delete("raison");
+    const reste = params.toString();
+    history.replaceState(null, "", window.location.pathname + (reste ? "?" + reste : "") + window.location.hash);
+    show("shopify");
+    chargerStatut().then(() => {
+      if (retour === "connecte") statut.textContent = "✅ " + statut.textContent;
+      else if (retour === "erreur") statut.textContent = raisons[raison] || "Connexion Shopify impossible.";
+    });
+  } else {
+    chargerStatut();
+  }
+})();
 </script>
 </body>
 </html>
