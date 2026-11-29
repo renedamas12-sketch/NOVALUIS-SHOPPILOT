@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 
-<title>ShopPilot V11</title>
+<title>ShopPilot V13 — Équipe</title>
 
   <style>
 *{box-sizing:border-box}
@@ -305,11 +305,13 @@ const localSave=(k,v)=>{
   if(!keys[k])return;
   localStorage.setItem(keys[k],JSON.stringify(v));
 };
+let workspaceOwnerId=null;
+let workspaceOptions=[];
 const cloudSaveQueues={};
 const save=(k,v)=>{
   localSave(k,v);
   if(!keys[k]||!shopPilotSupabase||!utilisateur)return Promise.resolve();
-  const userId=utilisateur.id;
+  const userId=workspaceOwnerId||utilisateur.id;
   const snapshot=JSON.parse(JSON.stringify(v));
   cloudSaveQueues[k]=(cloudSaveQueues[k]||Promise.resolve())
     .catch(()=>{})
@@ -953,6 +955,26 @@ const authFields = el("authFields");
 const authMessage = el("authMessage");
 const passwordInput = el("authPassword");
 const logoutButton = el("authLogout");
+const workspaceSelect = document.createElement("select");
+workspaceSelect.id = "workspaceSelect";
+workspaceSelect.setAttribute("aria-label", "Boutique active");
+workspaceSelect.hidden = true;
+workspaceSelect.style.marginTop = "8px";
+authPanel.insertBefore(workspaceSelect, authMessage);
+workspaceSelect.addEventListener("change", async () => {
+  const cible = workspaceSelect.value;
+  if (!utilisateur || cible === workspaceOwnerId) return;
+  if (!confirm("Changer de boutique ? ShopPilot rechargera ses données depuis le cloud.")) {
+    workspaceSelect.value = workspaceOwnerId || utilisateur.id;
+    return;
+  }
+  Object.keys(keys).forEach(k => localStorage.removeItem(keys[k]));
+  localStorage.removeItem("shoppilot_dirty_buckets");
+  workspaceOwnerId = cible;
+  localStorage.setItem("shoppilot_owner_id", cible);
+  localStorage.setItem("shoppilot_active_workspace", cible);
+  await synchroniserDonneesCloud(utilisateur);
+});
 const authButtons = [];
 let inscription = false;
 let utilisateur = null;
@@ -960,6 +982,7 @@ let utilisateur = null;
 function mettreAJourCompte() {
   authForm.hidden = Boolean(utilisateur);
   logoutButton.hidden = !utilisateur;
+  workspaceSelect.hidden = !utilisateur || workspaceOptions.length < 2;
   if (utilisateur) {
     const boutique = utilisateur.user_metadata?.nom_boutique;
     authMessage.textContent = "Connecté : " + utilisateur.email +
@@ -988,18 +1011,33 @@ function ouvrirCompte(creer) {
 async function synchroniserDonneesCloud(user){
   const status=el("authMessage");
   try{
+    const {data: memberships, error: membershipError} = await shopPilotSupabase
+      .from("team_members")
+      .select("owner_id,workspace_name,role")
+      .eq("member_email", String(user.email || "").toLowerCase());
+    if(membershipError) throw membershipError;
+    workspaceOptions = [{owner_id:user.id,workspace_name:user.user_metadata?.nom_boutique||"Ma boutique",role:"owner"}, ...(memberships||[])];
+    const ids = new Set();
+    workspaceOptions = workspaceOptions.filter(w => !ids.has(w.owner_id) && ids.add(w.owner_id));
+    const remembered=localStorage.getItem("shoppilot_active_workspace");
+    const selected=workspaceOptions.some(w=>w.owner_id===remembered)?remembered:user.id;
+    workspaceOwnerId=selected;
+    workspaceSelect.replaceChildren();
+    for(const w of workspaceOptions){const option=document.createElement("option");option.value=w.owner_id;option.textContent=(w.workspace_name||"Boutique partagée")+(w.role==="owner"?" — propriétaire":" — "+(w.role==="manager"?"responsable":"employé"));option.selected=w.owner_id===selected;workspaceSelect.append(option);}
+    workspaceSelect.hidden=workspaceOptions.length<2;
     const ownerKey="shoppilot_owner_id";
     const ancienUtilisateur=localStorage.getItem(ownerKey);
-    if(ancienUtilisateur&&ancienUtilisateur!==user.id){
+    if(ancienUtilisateur&&ancienUtilisateur!==selected){
       Object.keys(keys).forEach(k=>localStorage.removeItem(keys[k]));
       localStorage.removeItem("shoppilot_dirty_buckets");
     }
-    localStorage.setItem(ownerKey,user.id);
+    localStorage.setItem(ownerKey,selected);
+    localStorage.setItem("shoppilot_active_workspace",selected);
 
     const {data,error}=await shopPilotSupabase
       .from("shoppilot_donnees")
       .select("categorie, donnees")
-      .eq("user_id",user.id);
+      .eq("user_id",selected);
     if(error)throw error;
 
     const lignesCloud=new Map((data||[]).map(x=>[x.categorie,x.donnees]));
@@ -1011,7 +1049,7 @@ async function synchroniserDonneesCloud(user){
         const {error:uploadError}=await shopPilotSupabase
           .from("shoppilot_donnees")
           .upsert({
-            user_id:user.id,
+            user_id:selected,
             categorie,
             donnees:valeurLocale,
             updated_at:new Date().toISOString()
@@ -1033,7 +1071,7 @@ async function synchroniserDonneesCloud(user){
         try{
           const ancien=await shopPilotSupabase.from("produits")
             .select("id, nom, prix, achat, stock")
-            .eq("user_id",user.id);
+            .eq("user_id",selected);
           if(!ancien.error&&Array.isArray(ancien.data)&&ancien.data.length){
             valeurLocale=ancien.data.map(p=>({
               id:p.id,
@@ -1051,7 +1089,7 @@ async function synchroniserDonneesCloud(user){
         const {error:uploadError}=await shopPilotSupabase
           .from("shoppilot_donnees")
           .upsert({
-            user_id:user.id,
+            user_id:selected,
             categorie,
             donnees:valeurLocale,
             updated_at:new Date().toISOString()
@@ -1092,8 +1130,8 @@ try {
 }
 
 for (const [texte, creer] of [
-  ["Créer un compte V11", true],
-  ["Connexion V11", false]
+  ["Créer un compte V13", true],
+  ["Connexion V13", false]
 ]) {
   const bouton = document.createElement("button");
   bouton.type = "button";
