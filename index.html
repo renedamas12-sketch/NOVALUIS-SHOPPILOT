@@ -351,7 +351,7 @@ async function ajouterProduit(){
   render();
   alert("Produit ajouté et enregistré");
 }
-  
+
 async function modifierSKU(id){
   const produits=get("produits"),produit=produits.find(x=>String(x.id)===String(id));
   if(!produit)return alert("Produit introuvable");
