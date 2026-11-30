@@ -1,17 +1,114 @@
 # NOVALUIS-SHOPPILOT
 
-ShopPilot V11 est une application web de gestion de boutique. La branche feature/equipe-v12 ajoute un premier espace d’équipe pour attribuer des tâches et suivre leur avancement.
+ShopPilot est une application web de gestion de boutique (produits, stocks, clients, commandes, ventes, rapports, connexion Shopify).
+La V13 a ajouté une boutique partagée avec des membres invités ; la V14 ajoute les abonnements Stripe et lie le partage d’équipe au forfait Équipe.
 
-## Mise en place de l’espace équipe
+## Forfaits (V14)
 
-1. Dans Supabase, ouvrez SQL Editor et exécutez le fichier supabase/migrations/202611300001_team_tasks.sql.
-2. Dans Authentication → URL Configuration, ajoutez l’URL déployée de /employes.html aux URL de redirection autorisées.
-3. Gardez la confirmation des adresses e-mail activée. Les employés utilisent un compte ShopPilot avec la même adresse e-mail que celle à laquelle le responsable attribue la tâche.
-4. Depuis Espace équipe, le responsable crée une tâche avec l’adresse de l’employé. Aucun e-mail d’invitation n’est envoyé automatiquement : le responsable transmet le lien /employes.html à l’employé.
-5. L’employé se connecte, consulte les tâches qui lui sont affectées et met à jour leur statut. Le responsable voit les changements avec Actualiser les tâches.
+| Forfait | Mensuel | Annuel | Comptes |
+| --- | --- | --- | --- |
+| Solo | 4,90 € | 49 € | 1 (propriétaire) |
+| Gestion Pro | 9,90 € | 99 € | 1 (propriétaire) |
+| Équipe | 19,90 € | 199 € | 5 au total : propriétaire + 4 membres |
 
-Les règles Supabase RLS limitent chaque employé aux tâches affectées à son adresse e-mail et chaque responsable aux tâches qu’il a créées. Cette première version partage les tâches; elle ne donne pas accès aux produits, clients ou ventes du responsable.
+La page **Forfaits** de `index.html` permet de choisir mensuel ou annuel, d’ouvrir le paiement Stripe Checkout et le portail client Stripe (factures, moyen de paiement, changement de forfait, résiliation).
+Seul le partage d’équipe dépend du forfait dans le code. Les différences entre Solo et Gestion Pro sont seulement affichées : aucune fonction n’est bloquée selon ces deux forfaits.
+
+### Fonctions Netlify
+
+| Point d’accès | Rôle |
+| --- | --- |
+| `GET /api/billing/status` | Forfait et statut du propriétaire connecté, état de la configuration (booléens seulement) |
+| `POST /api/billing/checkout` | Crée la session Stripe Checkout (`{ plan: "solo"\|"pro"\|"team", interval: "month"\|"year" }`) |
+| `POST /api/billing/portal` | Ouvre le portail client Stripe |
+| `POST /api/billing/webhook` | Webhook Stripe, signature vérifiée ; seul endroit qui écrit l’abonnement (clé service_role) |
+
+Le jeton de session Supabase est vérifié côté serveur auprès de Supabase Auth, et l’adresse e-mail doit être confirmée.
+Le serveur choisit le Price ID à partir du forfait et de la périodicité : le navigateur n’envoie jamais de Price ID.
+Aucune clé ni aucun Price ID n’est écrit dans le code.
+
+## Configuration Stripe
+
+1. Dans Stripe (commencez en **mode test**), allez dans **Catalogue de produits → Ajouter un produit** et créez trois produits : `ShopPilot Solo`, `ShopPilot Gestion Pro`, `ShopPilot Équipe`.
+2. Pour chaque produit, ajoutez deux prix **récurrents** en EUR :
+   - Solo : 4,90 € par mois et 49,00 € par an
+   - Gestion Pro : 9,90 € par mois et 99,00 € par an
+   - Équipe : 19,90 € par mois et 199,00 € par an
+
+   Les prix affichés étant TTC, cochez « TTC » (taxe incluse) si vous activez Stripe Tax.
+3. Copiez l’identifiant de chaque prix (`price_…`) dans la variable Netlify correspondante (voir ci-dessous).
+4. Dans **Paramètres → Billing → Portail client**, activez le portail. Activez au besoin « Changer de forfait » en y ajoutant les 6 prix, ainsi que la résiliation.
+5. Dans **Développeurs → Webhooks → Ajouter une destination**, saisissez l’URL :
+   - production : `https://novaluis-shoppilot-bt2h.netlify.app/api/billing/webhook`
+   - aperçu de déploiement (mode test) : `https://deploy-preview-<numéro>--novaluis-shoppilot-bt2h.netlify.app/api/billing/webhook`
+
+   Sélectionnez les événements :
+   - `checkout.session.completed`
+   - `checkout.session.async_payment_succeeded`
+   - `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`
+   - `customer.subscription.paused`, `customer.subscription.resumed`
+   - `invoice.paid`, `invoice.payment_failed`
+6. Copiez le **secret de signature** (`whsec_…`) du webhook dans `STRIPE_WEBHOOK_SECRET`.
+
+## Variables d’environnement Netlify
+
+Ajoutez ces variables dans la configuration des variables d’environnement du projet, avec au minimum la portée **Functions**.
+Marquez-les comme secrètes, et utilisez les clés de test pour le contexte Deploy Previews et les clés live pour la production.
+
+| Variable | Obligatoire | Contenu |
+| --- | --- | --- |
+| `STRIPE_SECRET_KEY` | oui | Clé secrète Stripe (`sk_test_…` / `sk_live_…`, ou clé restreinte `rk_…`) |
+| `STRIPE_WEBHOOK_SECRET` | oui | Secret de signature du webhook (`whsec_…`) |
+| `STRIPE_PRICE_SOLO_MONTHLY` | oui | Price ID Solo mensuel |
+| `STRIPE_PRICE_SOLO_YEARLY` | oui | Price ID Solo annuel |
+| `STRIPE_PRICE_PRO_MONTHLY` | oui | Price ID Gestion Pro mensuel |
+| `STRIPE_PRICE_PRO_YEARLY` | oui | Price ID Gestion Pro annuel |
+| `STRIPE_PRICE_TEAM_MONTHLY` | oui | Price ID Équipe mensuel |
+| `STRIPE_PRICE_TEAM_YEARLY` | oui | Price ID Équipe annuel |
+| `SUPABASE_SERVICE_ROLE_KEY` | oui | Clé `service_role` (ou clé secrète `sb_secret_…`) du projet Supabase. Elle sert uniquement côté serveur et ne doit jamais apparaître dans le HTML |
+| `SUPABASE_URL` | non | URL du projet Supabase (par défaut : celle déjà utilisée par l’application) |
+| `SUPABASE_PUBLISHABLE_KEY` | non | Clé publique Supabase (par défaut : celle déjà utilisée par l’application) |
+
+Tant qu’une variable obligatoire manque, la page Forfaits affiche « Configuration incomplète » et le paiement reste désactivé.
+Les variables Shopify existantes (`SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, …) ne changent pas.
+
+## Migrations Supabase
+
+À exécuter dans l’ordre depuis **SQL Editor** (ou avec `supabase db push`) :
+
+1. `supabase/migrations/202611300001_team_tasks.sql` (V12 : tâches d’équipe)
+2. `supabase/migrations/202612010001_team_workspaces.sql` (V13 : boutique partagée)
+3. `supabase/migrations/202612010002_billing_subscriptions.sql` (V14 : abonnements et règles d’équipe)
+
+> ⚠️ **N’appliquez pas la migration V14 avant que Stripe soit prêt.** Il faut au préalable que les variables Netlify soient définies, que le webhook soit configuré et testé, et que chaque propriétaire qui partage sa boutique ait un abonnement Équipe actif.
+> Dès l’application de la migration, les membres invités d’une boutique sans forfait Équipe actif **perdent l’accès** aux données et aux tâches partagées. Leurs invitations sont conservées et l’accès revient automatiquement à l’activation du forfait.
+
+Ce que fait la migration V14 (idempotente, exécutable plusieurs fois) :
+
+- **Table `billing_subscriptions`.** RLS : chaque propriétaire ne lit que sa propre ligne. Aucune écriture n’est possible depuis le navigateur : seul le webhook écrit, via la clé `service_role`.
+- **Statuts qui donnent droit au forfait** : `active`, `trialing` et `past_due` (pendant les relances de paiement). `unpaid`, `canceled`, `incomplete`, `incomplete_expired` et `paused` retirent les droits.
+- **Invitations.** Un forfait Équipe actif est requis pour inviter un membre, avec 4 membres au maximum (5 comptes en comptant le propriétaire). Un trigger le vérifie dans la base, sous verrou par boutique, ce qui empêche de dépasser la limite avec des invitations simultanées.
+  - Erreurs renvoyées : `SHOPPILOT_TEAM_PLAN_REQUIRED` ou `SHOPPILOT_TEAM_SEATS_FULL`.
+- **Fin de l’accès partagé.** Les politiques V13 sur `shoppilot_donnees`, `team_members` et `team_tasks`, ainsi que `is_team_manager` et `update_team_task_status`, sont remplacées par des versions qui exigent un forfait Équipe actif.
+  - Seuls les 4 premiers membres invités ont accès : c’est utile si une boutique V13 en comptait davantage.
+  - Le propriétaire voit toujours ses membres et peut les retirer.
+- **Fonctions pour l’interface** : `team_seat_summary()` (places utilisées sur 5) et `my_team_memberships()` (invitations reçues, y compris suspendues).
+
+Tant que la V14 n’est pas appliquée, `employes.html` et `index.html` gardent le comportement V13.
+
+## Espace équipe
+
+Le propriétaire invite des membres depuis `employes.html` (lien « Espace équipe »). La page affiche :
+
+- le nombre de comptes utilisés sur 5 ;
+- l’état du forfait Équipe ;
+- un message clair si le forfait est requis, si le plafond est atteint, si l’adresse est déjà invitée ou si la migration manque.
+
+Dans Supabase, sous **Authentication → URL Configuration**, ajoutez l’URL déployée de `/employes.html` aux URL de redirection autorisées et gardez la confirmation des adresses e-mail activée.
+Le membre crée son compte ShopPilot avec l’adresse à laquelle il a été invité.
 
 ## Déploiement
 
-Cette branche de travail n’a pas été publiée. Après revue et fusion, appliquer la migration Supabase puis publier la mise à jour Netlify.
+1. Fusionnez la branche après revue. L’aperçu de déploiement fonctionne en mode « Configuration incomplète » tant que les variables ne sont pas définies.
+2. Configurez Stripe et les variables Netlify, puis testez un abonnement en mode test sur l’aperçu.
+3. Appliquez la migration V14, puis publiez en production.
