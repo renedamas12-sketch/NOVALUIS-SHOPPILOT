@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 
-<title>ShopPilot V13 — Équipe</title>
+<title>ShopPilot V14 — Équipe et forfaits</title>
 
   <style>
 *{box-sizing:border-box}
@@ -28,6 +28,24 @@ section{display:none}
 section.active{display:block}
 small{color:#667}
 .danger{background:#ad3434}
+/* V14 : forfaits */
+.billing-toggle{display:inline-flex;background:#e7edf8;border-radius:999px;padding:4px;gap:4px;margin:6px 0 14px}
+.billing-toggle button{background:transparent;color:#123b86;border-radius:999px;padding:9px 16px;font-weight:bold}
+.billing-toggle button[aria-pressed="true"]{background:#123b86;color:white}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.plan{background:white;border:2px solid #dce3ed;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.plan.current{border-color:#1f7a3a}
+.plan.featured{border-color:#123b86}
+.plan h3{margin:0;color:#123b86}
+.plan .price{font-size:28px;font-weight:bold;color:#17243a}
+.plan .price small{font-size:14px;font-weight:normal}
+.plan ul{margin:4px 0 8px;padding-left:18px;line-height:1.5}
+.plan button{margin-top:auto;width:100%}
+.plan button:disabled{background:#9aa7ba;cursor:not-allowed}
+.badge{display:inline-block;background:#e6f4ea;color:#1f5f2f;border-radius:999px;padding:3px 9px;font-size:13px;font-weight:bold}
+.notice{background:#fff6dd;color:#654d00;padding:12px;border-radius:8px}
+.notice.ok{background:#e6f4ea;color:#1f5f2f}
+.secondary{background:#e7edf8;color:#123b86}
 </style>
 </head>
 
@@ -99,6 +117,7 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
 </button>
 
 <button onclick="show('shopify')">🛍️ Shopify</button>
+<button onclick="show('forfaits')">💳 Forfaits</button>
 
   
 </nav>
@@ -287,6 +306,56 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
   </div>
 
   <div class="panel scroll" id="shopifyProduits" hidden></div>
+</section>
+
+<!-- SHOPPILOT V14 : FORFAITS ET ABONNEMENT STRIPE (paiement côté serveur) -->
+<section id="forfaits">
+  <h2>Forfaits ShopPilot</h2>
+  <div class="panel">
+    <p id="billingStatus" role="status">Chargement de votre abonnement…</p>
+    <p id="billingNotice" class="notice" hidden></p>
+    <button type="button" id="billingPortal" class="secondary" hidden>Gérer mon abonnement (factures, paiement, résiliation)</button>
+  </div>
+
+  <div class="billing-toggle" role="group" aria-label="Périodicité de facturation">
+    <button type="button" data-interval="month" aria-pressed="true">Mensuel</button>
+    <button type="button" data-interval="year" aria-pressed="false">Annuel · 2 mois offerts</button>
+  </div>
+
+  <div class="plans">
+    <article class="plan" data-plan="solo">
+      <h3>Solo</h3>
+      <div class="price" data-price></div>
+      <ul>
+        <li>1 compte propriétaire</li>
+        <li>Produits, stocks, clients et ventes</li>
+        <li>Sauvegarde cloud de vos données</li>
+      </ul>
+      <button type="button" data-action>Choisir Solo</button>
+    </article>
+    <article class="plan featured" data-plan="pro">
+      <h3>Gestion Pro</h3>
+      <div class="price" data-price></div>
+      <ul>
+        <li>1 compte propriétaire</li>
+        <li>Tout Solo, plus commandes, fournisseurs et dépenses</li>
+        <li>Rapports, réapprovisionnement et connexion Shopify</li>
+      </ul>
+      <button type="button" data-action>Choisir Gestion Pro</button>
+    </article>
+    <article class="plan" data-plan="team">
+      <h3>Équipe</h3>
+      <div class="price" data-price></div>
+      <ul>
+        <li>Tout Gestion Pro</li>
+        <li>5 comptes au total : vous + 4 membres</li>
+        <li>Boutique partagée et tâches d’équipe</li>
+      </ul>
+      <button type="button" data-action>Choisir Équipe</button>
+    </article>
+  </div>
+  <p><small>Prix TTC en euros. Paiement sécurisé par Stripe : ShopPilot ne voit ni n’enregistre vos données de carte.
+  Changement de forfait et résiliation depuis « Gérer mon abonnement ».</small></p>
 </section>
 
 </main>
@@ -1352,6 +1421,167 @@ logoutButton.onclick = async () => {
   } else {
     chargerStatut();
   }
+})();
+</script>
+<script>
+/* SHOPPILOT V14 - FORFAITS ET ABONNEMENT STRIPE
+   Le navigateur n'envoie que le forfait choisi et le jeton de session Supabase.
+   Les Price IDs, la clé Stripe et l'écriture de l'abonnement restent côté serveur. */
+(function(){
+  const PRIX = { solo:{month:4.9,year:49}, pro:{month:9.9,year:99}, team:{month:19.9,year:199} };
+  const NOMS = { solo:"Solo", pro:"Gestion Pro", team:"Équipe" };
+  const STATUTS = {
+    active:"actif", trialing:"en période d’essai", past_due:"paiement en retard (relances Stripe en cours)",
+    unpaid:"impayé", canceled:"résilié", incomplete:"paiement à finaliser",
+    incomplete_expired:"paiement expiré", paused:"en pause", none:"aucun abonnement"
+  };
+  const statut = el("billingStatus");
+  const notice = el("billingNotice");
+  const portail = el("billingPortal");
+  const cartes = [...document.querySelectorAll("#forfaits .plan")];
+  const bascule = [...document.querySelectorAll("#forfaits .billing-toggle button")];
+  let periode = "month";
+  let etat = null;
+  let occupe = false;
+
+  function avertir(texte, ok){
+    notice.hidden = !texte;
+    notice.textContent = texte || "";
+    notice.classList.toggle("ok", Boolean(ok));
+  }
+
+  async function jeton(){
+    if (!shopPilotSupabase) return null;
+    try {
+      const { data } = await shopPilotSupabase.auth.getSession();
+      return data.session?.access_token || null;
+    } catch { return null; }
+  }
+
+  async function appel(chemin, options){
+    const token = await jeton();
+    const headers = { Accept:"application/json", ...(options?.body ? {"Content-Type":"application/json"} : {}) };
+    if (token) headers.Authorization = "Bearer " + token;
+    const r = await fetch(chemin, { credentials:"same-origin", ...options, headers });
+    let corps = {};
+    try { corps = await r.json(); } catch {}
+    return { ok:r.ok, status:r.status, corps };
+  }
+
+  function texteStatut(){
+    if (!etat) return "Impossible de lire l’état des abonnements.";
+    if (!etat.authenticated) return "Connectez-vous à votre compte ShopPilot pour souscrire ou gérer un abonnement.";
+    if (etat.error === "migration_missing") return "Le suivi des abonnements n’est pas encore activé sur ce site.";
+    if (etat.error) return etat.message || "Abonnement momentanément indisponible.";
+    const s = etat.subscription;
+    if (!s || s.status === "none" || !s.plan) {
+      return s && s.status !== "none" ? "Abonnement : " + (STATUTS[s.status] || s.status) + "." : "Aucun abonnement actif pour le moment.";
+    }
+    let t = "Forfait actuel : " + NOMS[s.plan] + " (" + (s.interval === "year" ? "annuel" : "mensuel") + ") — " + (STATUTS[s.status] || s.status) + ".";
+    if (s.currentPeriodEnd) {
+      const date = new Date(s.currentPeriodEnd).toLocaleDateString("fr-FR");
+      t += s.cancelAtPeriodEnd ? " Résiliation prévue le " + date + "." : (s.active ? " Prochain renouvellement : " + date + "." : "");
+    }
+    return t;
+  }
+
+  function rendreForfaits(){
+    bascule.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.interval === periode)));
+    const config = etat?.config;
+    const sub = etat?.subscription;
+    const actif = Boolean(sub?.active);
+    statut.textContent = texteStatut();
+    portail.hidden = !(etat?.authenticated && sub?.hasCustomer && config?.portal);
+
+    if (etat && config && !config.configured && !notice.dataset.retour) {
+      avertir("Configuration incomplète : le paiement en ligne n’est pas encore activé sur ce site. Les forfaits seront disponibles dès que l’administrateur aura terminé la configuration Stripe.");
+    } else if (!notice.dataset.retour) {
+      avertir("");
+    }
+
+    for (const carte of cartes) {
+      const plan = carte.dataset.plan;
+      const prix = PRIX[plan][periode];
+      carte.querySelector("[data-price]").innerHTML = esc(money(prix)) + " <small>/ " + (periode === "year" ? "an" : "mois") + "</small>";
+      const bouton = carte.querySelector("[data-action]");
+      const courant = actif && sub.plan === plan && sub.interval === periode;
+      carte.classList.toggle("current", Boolean(actif && sub.plan === plan));
+      bouton.disabled = occupe;
+      bouton.dataset.mode = "checkout";
+      if (!etat) { bouton.textContent = "Indisponible"; bouton.disabled = true; continue; }
+      if (!config?.prices?.[plan]?.[periode] || !config?.checkout) { bouton.textContent = "Bientôt disponible"; bouton.disabled = true; continue; }
+      if (!etat.authenticated) { bouton.textContent = "Se connecter pour choisir " + NOMS[plan]; bouton.dataset.mode = "login"; continue; }
+      if (etat.error) { bouton.textContent = "Indisponible"; bouton.disabled = true; continue; }
+      if (courant) { bouton.textContent = "✓ Forfait actuel"; bouton.disabled = true; continue; }
+      if (actif || ["unpaid","paused"].includes(sub?.status)) { bouton.textContent = "Changer via « Gérer mon abonnement »"; bouton.dataset.mode = "portal"; continue; }
+      bouton.textContent = "Choisir " + NOMS[plan] + (periode === "year" ? " — annuel" : " — mensuel");
+    }
+  }
+
+  async function chargerForfaits(){
+    try {
+      const { corps } = await appel("/api/billing/status", { method:"GET" });
+      etat = corps && corps.config ? corps : null;
+    } catch { etat = null; }
+    rendreForfaits();
+  }
+
+  async function ouvrirPortail(){
+    occupe = true; rendreForfaits();
+    avertir("Ouverture du portail Stripe…");
+    try {
+      const { ok, corps } = await appel("/api/billing/portal", { method:"POST" });
+      if (ok && corps.url) { window.location.assign(corps.url); return; }
+      avertir(corps.message || "Portail client indisponible. Réessayez.");
+    } catch { avertir("Portail client indisponible. Vérifiez votre connexion."); }
+    occupe = false; rendreForfaits();
+  }
+
+  async function souscrire(plan){
+    occupe = true; rendreForfaits();
+    avertir("Redirection vers le paiement sécurisé Stripe…");
+    try {
+      const { ok, corps } = await appel("/api/billing/checkout", { method:"POST", body:JSON.stringify({ plan, interval:periode }) });
+      if (ok && corps.url) { window.location.assign(corps.url); return; }
+      avertir(corps.message || "Paiement indisponible. Réessayez.");
+      if (corps.error === "abonnement_existant") await chargerForfaits();
+    } catch { avertir("Paiement indisponible. Vérifiez votre connexion."); }
+    occupe = false; rendreForfaits();
+  }
+
+  bascule.forEach(b => b.addEventListener("click", () => { periode = b.dataset.interval; rendreForfaits(); }));
+  portail.addEventListener("click", ouvrirPortail);
+  for (const carte of cartes) {
+    carte.querySelector("[data-action]").addEventListener("click", e => {
+      const mode = e.currentTarget.dataset.mode;
+      if (mode === "login") { ouvrirCompte(false); return; }
+      if (mode === "portal") { ouvrirPortail(); return; }
+      souscrire(carte.dataset.plan);
+    });
+  }
+
+  // Retour depuis Stripe Checkout : message puis nettoyage de l'adresse.
+  const params = new URLSearchParams(window.location.search);
+  const retour = params.get("abonnement");
+  if (retour) {
+    params.delete("abonnement");
+    const reste = params.toString();
+    history.replaceState(null, "", window.location.pathname + (reste ? "?" + reste : "") + "#forfaits");
+    notice.dataset.retour = "1";
+    if (retour === "succes") {
+      avertir("Paiement confirmé par Stripe. L’activation de votre forfait peut prendre quelques secondes.", true);
+      setTimeout(chargerForfaits, 4000);
+      setTimeout(() => { delete notice.dataset.retour; chargerForfaits(); }, 12000);
+    } else {
+      avertir("Paiement annulé : aucun montant n’a été prélevé.");
+      setTimeout(() => { delete notice.dataset.retour; rendreForfaits(); }, 8000);
+    }
+  }
+  if (window.location.hash === "#forfaits") show("forfaits");
+
+  rendreForfaits();
+  if (shopPilotSupabase) shopPilotSupabase.auth.onAuthStateChange(() => setTimeout(chargerForfaits, 0));
+  chargerForfaits();
 })();
 </script>
 </body>
