@@ -1,6 +1,8 @@
 // Statut de l'abonnement du propriétaire connecté et état de la configuration.
 // GET /api/billing/status  (Authorization: Bearer <jeton Supabase> facultatif)
 // Ne renvoie que des booléens de configuration : aucune clé ni Price ID.
+// `runtimeSecrets` indique seulement si STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET et
+// SUPABASE_SERVICE_ROLE_KEY sont disponibles à l'exécution (true/false).
 import type { Config } from "@netlify/functions";
 import {
   ENTITLED_STATUSES,
@@ -9,22 +11,26 @@ import {
   failure,
   json,
   readOwnSubscription,
+  secretsPresence,
   verifyUser,
 } from "../../lib/billing.js";
 
 export default async (req: Request) => {
   const config = configSummary();
+  // Diagnostic : trois booléens de présence uniquement, aucune valeur ni préfixe.
+  const runtimeSecrets = secretsPresence();
   const token = bearerToken(req);
-  if (!token) return json({ config, authenticated: false });
+  if (!token) return json({ config, runtimeSecrets, authenticated: false });
 
   try {
     const user = await verifyUser(token);
-    if (!user) return json({ config, authenticated: false, error: "session_invalide" }, 401);
+    if (!user) return json({ config, runtimeSecrets, authenticated: false, error: "session_invalide" }, 401);
 
     const row = await readOwnSubscription(user, token);
     const status = row?.status ?? "none";
     return json({
       config,
+      runtimeSecrets,
       authenticated: true,
       subscription: {
         plan: row?.plan ?? null,
@@ -39,7 +45,7 @@ export default async (req: Request) => {
   } catch (error) {
     const res = failure(error, "statut");
     const body = (await res.json()) as Record<string, unknown>;
-    return json({ config, authenticated: true, ...body }, res.status);
+    return json({ config, runtimeSecrets, authenticated: true, ...body }, res.status);
   }
 };
 

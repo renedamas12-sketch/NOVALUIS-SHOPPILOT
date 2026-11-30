@@ -60,14 +60,27 @@ export function isInterval(value: unknown): value is Interval {
 
 export class BillingConfigError extends Error {}
 
+/**
+ * Diagnostic d'exécution : indique seulement si chaque secret est disponible.
+ * Ne renvoie que des booléens — jamais la valeur, un préfixe, une longueur ou un extrait.
+ */
+export function secretsPresence() {
+  return {
+    STRIPE_SECRET_KEY: env("STRIPE_SECRET_KEY") !== undefined,
+    STRIPE_WEBHOOK_SECRET: env("STRIPE_WEBHOOK_SECRET") !== undefined,
+    SUPABASE_SERVICE_ROLE_KEY: env("SUPABASE_SERVICE_ROLE_KEY") !== undefined,
+  };
+}
+
 /** État de la configuration, sous forme de booléens uniquement (aucune valeur exposée). */
 export function configSummary() {
   const prices = Object.fromEntries(
     PLANS.map((plan) => [plan, Object.fromEntries(INTERVALS.map((i) => [i, Boolean(getPriceId(plan, i))]))]),
   ) as Record<Plan, Record<Interval, boolean>>;
-  const stripe = Boolean(env("STRIPE_SECRET_KEY"));
-  const webhook = Boolean(env("STRIPE_WEBHOOK_SECRET"));
-  const database = Boolean(env("SUPABASE_SERVICE_ROLE_KEY"));
+  const present = secretsPresence();
+  const stripe = present.STRIPE_SECRET_KEY;
+  const webhook = present.STRIPE_WEBHOOK_SECRET;
+  const database = present.SUPABASE_SERVICE_ROLE_KEY;
   const allPrices = PLANS.every((p) => INTERVALS.every((i) => prices[p][i]));
   return {
     configured: stripe && webhook && database && allPrices,
