@@ -155,3 +155,45 @@ La branche `main` est publiée automatiquement en production : fusionner revient
 2. Appliquez la migration V14 en respectant l’avertissement de la section « Migrations Supabase ».
 3. Sur l’aperçu de déploiement de la branche, vérifiez qu’un compte sans abonnement ne voit que la page Forfaits. Souscrivez ensuite en mode test et vérifiez que l’application se débloque au retour de Stripe.
 4. Fusionnez la branche après revue pour publier en production.
+
+## Application Android (PWA et Trusted Web Activity)
+
+ShopPilot est installable comme application (PWA) et prêt à être empaqueté pour Android en Trusted Web Activity (TWA). Le fonctionnement de la connexion, des abonnements Stripe, de la base de données et de Shopify ne change pas.
+
+| Fichier | Rôle |
+| --- | --- |
+| `manifest.webmanifest` | Nom, couleurs (`#123b86`), page de démarrage `/index.html`, affichage plein écran `standalone` et icônes |
+| `icons/` | Icônes ShopPilot : `icon-192/512.png` (standard), `icon-maskable-192/512.png` (adaptatives Android), `apple-touch-icon.png`, `favicon-32.png` et sources SVG |
+| `sw.js` | Service worker : met en cache **uniquement** la page hors connexion, le manifeste et les icônes |
+| `offline.html` | Page affichée quand une page est ouverte sans réseau |
+| `pwa-register.js` | Enregistre le service worker depuis `index.html` et `employes.html` |
+
+**Ce qui n’est jamais mis en cache :** les pages de l’application (`index.html`, `employes.html`…), qui contiennent des données de compte et de clients, les requêtes `/api/*` et `/.netlify/*`, toutes les requêtes vers d’autres domaines (Stripe, Supabase, Shopify, CDN) et toutes les requêtes autres que GET. Les pages viennent toujours du réseau. Sans réseau, `offline.html` s’affiche à la place.
+
+Pour forcer la mise à jour des fichiers en cache après une modification des icônes ou de la page hors connexion, augmentez `CACHE_NAME` dans `sw.js` (`shoppilot-pwa-v2`…).
+
+### Étapes restantes pour Google Play
+
+1. **Domaine définitif.** L’application Android est liée à un domaine. Configurez si possible le domaine personnalisé avant la publication, car changer de domaine imposera une mise à jour de l’application.
+2. **Paquet Android avec Bubblewrap** (JDK 17 et SDK Android installés automatiquement par l’outil) :
+   ```bash
+   npm i -g @bubblewrap/cli
+   bubblewrap init --manifest https://<domaine>/manifest.webmanifest
+   bubblewrap build   # produit app-release-bundle.aab (Play) et app-release-signed.apk (tests)
+   ```
+   Choisissez un identifiant de paquet définitif (ex. `com.novaluis.shoppilot`). Conservez précieusement le keystore et ses mots de passe, hors du dépôt Git.
+3. **Digital Asset Links.** Récupérez l’empreinte SHA-256 de la clé de signature : dans Play Console (Intégrité de l’application → Signature d’application), et aussi celle de la clé d’importation pour tester l’APK local (`keytool -list -v -keystore android.keystore`). Créez `.well-known/assetlinks.json` à la racine du dépôt :
+   ```json
+   [{
+     "relation": ["delegate_permission/common.handle_all_urls"],
+     "target": {
+       "namespace": "android_app",
+       "package_name": "com.novaluis.shoppilot",
+       "sha256_cert_fingerprints": ["AA:BB:…"]
+     }
+   }]
+   ```
+   Vérifiez qu’il est servi sur `https://<domaine>/.well-known/assetlinks.json` (les en-têtes sont déjà prévus dans `netlify.toml`). Testez-le avec l’outil « Statement List Generator and Tester » de Google. Sans ce fichier valide, l’application s’ouvre avec une barre d’adresse.
+4. **Paiements Google Play.** La vente d’abonnements numériques dans une application Play doit en principe passer par Google Play Billing. Vérifiez la règle Paiements de Google Play en vigueur pour votre pays avant de publier avec Stripe Checkout. Les options sont Play Billing (Digital Goods API), un programme de facturation alternative s’il est disponible, ou un parcours d’abonnement hors de l’application.
+5. **Fiche Play Console.** URL de politique de confidentialité, formulaire « Sécurité des données » (e-mail, données de boutique et de clients via Supabase, paiements Stripe, Shopify), suppression de compte accessible depuis l’application et depuis le web, classification du contenu, captures d’écran et icône 512 px (`icons/icon-512.png`).
+6. **Tests puis publication.** Envoyez le `.aab` en test interne, puis en test fermé (les nouveaux comptes développeur personnels doivent faire tester l’application par au moins 12 testeurs pendant 14 jours), et seulement ensuite en production. Vérifiez sur un appareil : connexion et inscription, Forfaits et retour de Stripe Checkout, connexion Shopify (OAuth), Espace équipe, mode avion (page hors connexion).
