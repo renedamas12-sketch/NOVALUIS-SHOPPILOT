@@ -4,6 +4,7 @@
 import type { Config } from "@netlify/functions";
 import {
   BLOCKING_STATUSES,
+  TRIAL_DAYS,
   appOrigin,
   bearerToken,
   configSummary,
@@ -13,6 +14,7 @@ import {
   isInterval,
   isPlan,
   isSameOrigin,
+  isTrialEligible,
   json,
   linkCustomer,
   readOwnSubscription,
@@ -70,22 +72,39 @@ export default async (req: Request) => {
       customerId = await linkCustomer(user.id, customer.id);
     }
 
+    // Éligibilité recalculée côté serveur (jamais fournie par le navigateur).
+    const trial = await isTrialEligible(stripe, user, current);
+
+    // Une seule session Checkout ouverte à la fois : empêche d'ouvrir plusieurs
+    // essais en parallèle. Un checkout abandonné est simplement expiré ici.
+    const open = await stripe.checkout.sessions.list({ customer: customerId, status: "open", limit: 10 });
+    for (const s of open.data) await stripe.checkout.sessions.expire(s.id);
+
     const origin = appOrigin(req);
-    const metadata = { supabase_user_id: user.id, plan, interval };
+    const metadata = { supabase_user_id: user.id, plan, interval, trial: trial ? String(TRIAL_DAYS) : "0" };
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       customer: customerId,
       client_reference_id: user.id,
       line_items: [{ price: priceId, quantity: 1 }],
       metadata,
-      subscription_data: { metadata },
+      // Carte toujours demandée, même pendant l'essai (docs Stripe « free trials »).
+      payment_method_collection: "always",
+      subscription_data: trial
+        ? {
+            metadata,
+            trial_period_days: TRIAL_DAYS,
+            // Sans moyen de paiement à la fin de l'essai, l'abonnement est annulé (jamais d'accès gratuit prolongé).
+            trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
+          }
+        : { metadata },
       locale: "fr",
       allow_promotion_codes: true,
       success_url: `${origin}/index.html?abonnement=succes#forfaits`,
       cancel_url: `${origin}/index.html?abonnement=annule#forfaits`,
     });
     if (!session.url) throw new Error("URL Checkout absente");
-    return json({ url: session.url });
+    return json({ url: session.url, trial });
   } catch (error) {
     return failure(error, "checkout");
   }

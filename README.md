@@ -15,6 +15,26 @@ La page **Forfaits** de `index.html` permet de choisir mensuel ou annuel, d’ou
 Un abonnement actif (n’importe quel forfait) est obligatoire pour utiliser l’application principale (voir ci-dessous).
 Au-delà de cet accès, seul le partage d’équipe dépend du forfait dans le code. Les différences entre Solo et Gestion Pro sont seulement affichées : aucune fonction n’est bloquée selon ces deux forfaits.
 
+## Essai gratuit de 14 jours
+
+Les nouveaux clients peuvent essayer Solo, Gestion Pro ou Équipe gratuitement pendant 14 jours. Les prix et les Price IDs ne changent pas.
+
+- **Carte obligatoire.** Le checkout Stripe est créé en mode `subscription` avec `subscription_data.trial_period_days = 14` et `payment_method_collection = "always"`. Aucun prélèvement n’a lieu pendant l’essai.
+- **Après 14 jours,** Stripe facture automatiquement le prix mensuel ou annuel choisi, sauf résiliation avant la fin depuis « Gérer mon abonnement ». Si aucun moyen de paiement n’est disponible, l’abonnement est annulé (`trial_settings.end_behavior.missing_payment_method = "cancel"`).
+- **Fin de l’essai et accès.** Le statut `trialing` ouvre l’application. Ensuite, seul un abonnement `active` (ou `past_due` pendant les relances) garde l’accès. Un essai annulé ou impayé reverrouille l’application et renvoie vers la page Forfaits.
+- **Un seul essai par compte.** Le serveur (`isTrialEligible` dans `lib/billing.ts`) vérifie à chaque checkout que le compte n’a jamais eu d’abonnement. Il consulte la ligne `billing_subscriptions` (ID d’abonnement ou statut autre que `none`), puis tous les abonnements Stripe, quel que soit leur statut, du client du compte et des clients ayant la même adresse e-mail. En cas d’erreur Stripe, l’essai est refusé par sécurité.
+- **Checkout abandonné.** Un checkout abandonné ne crée pas d’abonnement : le client peut réessayer avec le même essai. Les sessions Checkout encore ouvertes sont expirées avant d’en créer une nouvelle, pour empêcher plusieurs essais en parallèle.
+- **Affichage.** `GET /api/billing/status` renvoie `trial: { eligible, days }`. La page Forfaits n’affiche l’encadré d’essai (14 jours gratuits, carte demandée, facturation automatique, résiliation possible avant la fin) que si `eligible` vaut `true`. Pendant l’essai, la page indique sa date de fin et le montant qui sera facturé.
+- **Membres d’équipe.** Pendant l’essai Équipe, les membres invités ont accès comme avec un abonnement payé, car `trialing` donne droit au forfait. Ils perdent l’accès si l’essai se termine sans paiement.
+- **Conformité.** Dans les réglages Stripe Billing (« Manage free trial messaging »), activez l’e-mail de rappel avant la fin de l’essai, comme l’exigent les réseaux de cartes.
+
+À vérifier en mode test sur l’aperçu de déploiement :
+1. un compte neuf voit l’offre, passe en `trialing` et l’application se débloque au retour de Stripe ;
+2. un ancien abonné (même résilié) ne voit pas l’offre et son checkout ne contient pas d’essai ;
+3. un checkout abandonné puis relancé propose toujours l’essai ;
+4. les membres d’une boutique en essai Équipe ont accès ;
+5. avec une horloge de test Stripe, le prix choisi est facturé à la fin de l’essai.
+
 ## Accès à l’application : abonnement requis
 
 Sans abonnement, tout compte peut créer un compte, se connecter, consulter la page **Forfaits** et payer. Les sections de gestion restent fermées : Accueil (tableau de bord), Produits, Dépenses, Clients, Commandes, Ventes, Rapports, Sauvegarde, Fournisseurs, vérification des stocks, réapprovisionnement et Shopify.

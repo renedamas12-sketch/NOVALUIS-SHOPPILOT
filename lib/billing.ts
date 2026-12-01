@@ -260,6 +260,45 @@ export async function applySubscription(input: {
   });
 }
 
+/* ---------- Essai gratuit ---------- */
+
+/** Durée de l'essai gratuit offert aux nouveaux clients (carte demandée au checkout). */
+export const TRIAL_DAYS = 14;
+
+/**
+ * Un compte n'a droit à l'essai que s'il n'a JAMAIS eu d'abonnement Stripe :
+ *  1. aucune trace dans billing_subscriptions (ni ID d'abonnement, ni statut autre que « none ») ;
+ *  2. aucun abonnement, quel que soit son statut, chez Stripe pour son client ;
+ *  3. aucun abonnement chez Stripe pour un autre client portant la même adresse e-mail
+ *     (empêche un second essai en recréant un compte avec le même e-mail).
+ * Un checkout abandonné ne crée pas d'abonnement : l'essai reste donc disponible.
+ * En cas de doute (erreur Stripe), la réponse est « non éligible » (sécurité par défaut).
+ */
+export async function isTrialEligible(stripe: Stripe, user: AuthUser, row: SubscriptionRow | null): Promise<boolean> {
+  if (row?.stripe_subscription_id) return false;
+  if (row && row.status && row.status !== "none") return false;
+  const customers = new Set<string>();
+  if (row?.stripe_customer_id) customers.add(row.stripe_customer_id);
+  const sameEmail = await stripe.customers.list({ email: user.email, limit: 10 });
+  for (const c of sameEmail.data) customers.add(c.id);
+  for (const customer of customers) {
+    const subs = await stripe.subscriptions.list({ customer, status: "all", limit: 1 });
+    if (subs.data.length > 0) return false;
+  }
+  return true;
+}
+
+/** Variante « échec = non éligible », utilisée pour l'affichage. */
+export async function trialEligibleSafe(user: AuthUser, row: SubscriptionRow | null): Promise<boolean> {
+  if (!configSummary().checkout) return false;
+  try {
+    return await isTrialEligible(getStripe(), user, row);
+  } catch {
+    console.warn("Facturation : éligibilité à l'essai non vérifiable, essai masqué");
+    return false;
+  }
+}
+
 export function isUserId(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
 }
