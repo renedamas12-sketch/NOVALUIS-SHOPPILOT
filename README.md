@@ -1,7 +1,7 @@
 # NOVALUIS-SHOPPILOT
 
 ShopPilot est une application web de gestion de boutique (produits, stocks, clients, commandes, ventes, rapports, connexion Shopify).
-La V13 a ajouté une boutique partagée avec des membres invités ; la V14 ajoute les abonnements Stripe et lie le partage d’équipe au forfait Équipe.
+La V13 a ajouté une boutique partagée avec des membres invités ; la V14 ajoute les abonnements Stripe, lie le partage d’équipe au forfait Équipe et **réserve l’application principale aux abonnés**.
 
 ## Forfaits (V14)
 
@@ -12,7 +12,24 @@ La V13 a ajouté une boutique partagée avec des membres invités ; la V14 ajout
 | Équipe | 19,90 € | 199 € | 5 au total : propriétaire + 4 membres |
 
 La page **Forfaits** de `index.html` permet de choisir mensuel ou annuel, d’ouvrir le paiement Stripe Checkout et le portail client Stripe (factures, moyen de paiement, changement de forfait, résiliation).
-Seul le partage d’équipe dépend du forfait dans le code. Les différences entre Solo et Gestion Pro sont seulement affichées : aucune fonction n’est bloquée selon ces deux forfaits.
+Un abonnement actif (n’importe quel forfait) est obligatoire pour utiliser l’application principale (voir ci-dessous).
+Au-delà de cet accès, seul le partage d’équipe dépend du forfait dans le code. Les différences entre Solo et Gestion Pro sont seulement affichées : aucune fonction n’est bloquée selon ces deux forfaits.
+
+## Accès à l’application : abonnement requis
+
+Sans abonnement, tout compte peut créer un compte, se connecter, consulter la page **Forfaits** et payer. Les sections de gestion restent fermées : Accueil (tableau de bord), Produits, Dépenses, Clients, Commandes, Ventes, Rapports, Sauvegarde, Fournisseurs, vérification des stocks, réapprovisionnement et Shopify.
+
+- **Vérification.** Après la connexion, et à chaque changement de session, `index.html` interroge `GET /api/billing/status`. L’accès n’est accordé que si le serveur renvoie un abonnement au statut `active`, `trialing` ou `past_due`.
+- **Sans abonnement valide.** La page Forfaits s’affiche avec « Abonnement requis » et un bouton de souscription. C’est aussi le cas sans connexion, avec un abonnement résilié, impayé, en pause ou incomplet, ou si la vérification échoue (réseau, configuration, migration manquante).
+  - Les boutons des sections portent un cadenas et mènent à la page Forfaits.
+  - Un appel direct à `show()` ou aux fonctions d’action (ajout de produit, vente, sauvegarde, restauration…) est refusé.
+  - La page est verrouillée dès son chargement, avant même la vérification.
+- **Retour de Stripe Checkout.** Le statut est relu pendant environ une minute. Dès que le webhook a activé l’abonnement, l’application se débloque sans rechargement. Sinon, le bouton « Vérifier à nouveau » relance la vérification.
+- **Membres d’équipe.** Un membre invité n’a pas besoin de son propre abonnement pour la boutique partagée : il y accède tant que le forfait Équipe du propriétaire est actif et qu’il fait partie des 4 places (`my_team_memberships()`, champ `access_active`). Pour sa propre boutique, il lui faut un abonnement à son nom.
+- **Abonnés actifs.** Ils gardent toutes les fonctions de leur forfait actuel, sans changement.
+- **Hors verrou.** La page Forfaits, la connexion et l’inscription, le catalogue public `catalogue-auto-tech.html` et l’Espace équipe (`employes.html`, qui applique ses propres règles de forfait) restent accessibles.
+
+> ℹ️ Ce verrou est appliqué par l’interface de `index.html`. Les règles d’accès aux données dans Supabase (RLS) ne changent pas : un propriétaire garde l’accès à ses propres données enregistrées, abonnement ou non. Aucune donnée n’est supprimée lorsqu’un abonnement prend fin.
 
 ### Fonctions Netlify
 
@@ -94,7 +111,7 @@ Ce que fait la migration V14 (idempotente, exécutable plusieurs fois) :
   - Le propriétaire voit toujours ses membres et peut les retirer.
 - **Fonctions pour l’interface** : `team_seat_summary()` (places utilisées sur 5) et `my_team_memberships()` (invitations reçues, y compris suspendues).
 
-Tant que la V14 n’est pas appliquée, `employes.html` et `index.html` gardent le comportement V13.
+Tant que la V14 n’est pas appliquée, `employes.html` garde le comportement V13. En revanche, `index.html` ne peut pas vérifier les abonnements : l’application principale reste verrouillée (page Forfaits uniquement) pour tous les comptes.
 
 ## Espace équipe
 
@@ -109,6 +126,12 @@ Le membre crée son compte ShopPilot avec l’adresse à laquelle il a été inv
 
 ## Déploiement
 
-1. Fusionnez la branche après revue. L’aperçu de déploiement fonctionne en mode « Configuration incomplète » tant que les variables ne sont pas définies.
-2. Configurez Stripe et les variables Netlify, puis testez un abonnement en mode test sur l’aperçu.
-3. Appliquez la migration V14, puis publiez en production.
+> ⚠️ **Depuis l’ajout du contrôle d’accès, l’application principale est verrouillée pour tout compte sans abonnement actif**, y compris lorsque Stripe n’est pas configuré ou que la migration V14 manque.
+> Ne publiez donc pas cette version en production avant que Stripe, les variables Netlify et la migration V14 soient prêts, et que les utilisateurs existants aient pu souscrire.
+
+La branche `main` est publiée automatiquement en production : fusionner revient à publier.
+
+1. Configurez Stripe et les variables Netlify (clés de test pour les Deploy Previews), en suivant les sections ci-dessus.
+2. Appliquez la migration V14 en respectant l’avertissement de la section « Migrations Supabase ».
+3. Sur l’aperçu de déploiement de la branche, vérifiez qu’un compte sans abonnement ne voit que la page Forfaits. Souscrivez ensuite en mode test et vérifiez que l’application se débloque au retour de Stripe.
+4. Fusionnez la branche après revue pour publier en production.
