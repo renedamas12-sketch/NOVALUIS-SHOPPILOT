@@ -46,6 +46,19 @@ small{color:#667}
 .notice{background:#fff6dd;color:#654d00;padding:12px;border-radius:8px}
 .notice.ok{background:#e6f4ea;color:#1f5f2f}
 .secondary{background:#e7edf8;color:#123b86}
+/* V14 : accès réservé aux abonnés. Sans abonnement valide, seule la page Forfaits reste visible. */
+body.acces-verrouille main section{display:none!important}
+body.acces-verrouille main section#forfaits{display:block!important}
+body.acces-verrouille nav button[data-protege]{background:#8d99ad}
+body.acces-verrouille nav button[data-protege]::before{content:"🔒 "}
+.paywall{background:#fff;border:2px solid #ad3434;border-radius:12px;padding:16px;margin-bottom:14px}
+.paywall.verification{border-color:#9aa7ba}
+.paywall.ok{border-color:#1f7a3a}
+.paywall h3{margin:0 0 6px;color:#ad3434}
+.paywall.verification h3{color:#17243a}
+.paywall.ok h3{color:#1f5f2f}
+.paywall p{margin:6px 0}
+.paywall .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 </style>
 </head>
 
@@ -83,32 +96,32 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
 }
 </script>
 
-<body>
+<body class="acces-verrouille">
 <header>
 <title>ShopPilot V11</title>
 <p>Gestion intelligente de votre boutique</p>
 </header>
 <main>
 <nav>
-<button onclick="show('dashboard')">Accueil</button>
-<button onclick="show('produits')">Produits</button>
+<button data-protege onclick="show('dashboard')">Accueil</button>
+<button data-protege onclick="show('produits')">Produits</button>
 
-<button onclick="show('depenses')">Dépenses</button>
+<button data-protege onclick="show('depenses')">Dépenses</button>
 
-<button onclick="show('clients')">Clients</button>
-<button onclick="show('commandes')">Commandes</button>
-<button onclick="show('ventes')">Ventes</button>
-<button onclick="show('rapports')">Rapports</button>
-<button onclick="show('sauvegarde')">Sauvegarde</button>
+<button data-protege onclick="show('clients')">Clients</button>
+<button data-protege onclick="show('commandes')">Commandes</button>
+<button data-protege onclick="show('ventes')">Ventes</button>
+<button data-protege onclick="show('rapports')">Rapports</button>
+<button data-protege onclick="show('sauvegarde')">Sauvegarde</button>
 
   
-<button onclick="show('fournisseurs')">Fournisseurs</button>
+<button data-protege onclick="show('fournisseurs')">Fournisseurs</button>
 
     
 
-<button onclick="verifierStockV7()">Vérifier les stocks</button>
+<button data-protege onclick="verifierStockV7()">Vérifier les stocks</button>
 
-<button onclick="show('reapprovisionnement')">
+<button data-protege onclick="show('reapprovisionnement')">
   📦 Réapprovisionner V8
 </button>
 
@@ -116,7 +129,7 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
   Catalogue Auto Tech Pro
 </button>
 
-<button onclick="show('shopify')">🛍️ Shopify</button>
+<button data-protege onclick="show('shopify')">🛍️ Shopify</button>
 <button onclick="show('forfaits')">💳 Forfaits</button>
 
   
@@ -311,6 +324,17 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
 <!-- SHOPPILOT V14 : FORFAITS ET ABONNEMENT STRIPE (paiement côté serveur) -->
 <section id="forfaits">
   <h2>Forfaits ShopPilot</h2>
+  <div id="accesRequis" class="paywall verification" role="alert" aria-live="polite">
+    <h3 id="accesTitre">Vérification de votre abonnement…</h3>
+    <p id="accesTexte">Les sections de gestion s’ouvrent dès que votre abonnement est confirmé.</p>
+    <div class="actions">
+      <button type="button" id="accesSouscrire" hidden>S’abonner à ShopPilot</button>
+      <button type="button" id="accesConnexion" hidden>Me connecter</button>
+      <button type="button" id="accesInscription" class="secondary" hidden>Créer un compte</button>
+      <button type="button" id="accesReessayer" class="secondary" hidden>Vérifier à nouveau</button>
+      <button type="button" id="accesOuvrir" hidden>Ouvrir le tableau de bord</button>
+    </div>
+  </div>
   <div class="panel">
     <p id="billingStatus" role="status">Chargement de votre abonnement…</p>
     <p id="billingNotice" class="notice" hidden></p>
@@ -322,7 +346,7 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
     <button type="button" data-interval="year" aria-pressed="false">Annuel · 2 mois offerts</button>
   </div>
 
-  <div class="plans">
+  <div class="plans" id="forfaitsListe">
     <article class="plan" data-plan="solo">
       <h3>Solo</h3>
       <div class="price" data-price></div>
@@ -409,7 +433,39 @@ const uid=()=>Date.now()+"-"+Math.random().toString(36).slice(2);
 const money=n=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).format(Number(n)||0);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const el=id=>document.getElementById(id);
+/* V14 : contrôle d'accès par abonnement.
+   Tant que l'abonnement n'est pas confirmé par /api/billing/status (statut active,
+   trialing ou past_due), seule la page Forfaits est accessible. Le module Forfaits
+   (plus bas) est le seul à lever le verrou, après vérification côté serveur. */
+const accesShopPilot=(()=>{
+  const SECTIONS_LIBRES=new Set(["forfaits"]);
+  let autorise=false;
+  let sectionDemandee=null;
+  let surBlocage=null;
+  return Object.freeze({
+    autorise:()=>autorise,
+    libre:id=>SECTIONS_LIBRES.has(id),
+    // Appelé à chaque refus : mémorise la section voulue et affiche la page Forfaits.
+    bloquer(id){
+      if(id&&!SECTIONS_LIBRES.has(id))sectionDemandee=id;
+      document.querySelectorAll("main section").forEach(s=>s.classList.toggle("active",s.id==="forfaits"));
+      if(surBlocage)surBlocage();
+      const f=el("forfaits");
+      if(f)f.scrollIntoView({block:"start"});
+    },
+    surBlocage(fn){surBlocage=fn;},
+    // Réservé au module Forfaits. Renvoie la section demandée pendant le verrouillage.
+    definir(valeur){
+      const avant=autorise;
+      autorise=Boolean(valeur);
+      document.body.classList.toggle("acces-verrouille",!autorise);
+      if(autorise&&!avant){const cible=sectionDemandee;sectionDemandee=null;return cible;}
+      return null;
+    }
+  });
+})();
 function show(id){
+if(!accesShopPilot.libre(id)&&!accesShopPilot.autorise()){accesShopPilot.bloquer(id);return}
 document.querySelectorAll("section").forEach(s=>s.classList.remove("active"));
 el(id).classList.add("active");render();
 }
@@ -1102,6 +1158,8 @@ async function synchroniserDonneesCloud(user){
     }
     localStorage.setItem(ownerKey,selected);
     localStorage.setItem("shoppilot_active_workspace",selected);
+    // V14 : le contrôle d'accès dépend de la boutique active (la sienne ou une boutique partagée).
+    document.dispatchEvent(new CustomEvent("shoppilot:espace",{detail:{userId:user.id,ownerId:selected}}));
 
     const {data,error}=await shopPilotSupabase
       .from("shoppilot_donnees")
@@ -1426,7 +1484,11 @@ logoutButton.onclick = async () => {
 <script>
 /* SHOPPILOT V14 - FORFAITS ET ABONNEMENT STRIPE
    Le navigateur n'envoie que le forfait choisi et le jeton de session Supabase.
-   Les Price IDs, la clé Stripe et l'écriture de l'abonnement restent côté serveur. */
+   Les Price IDs, la clé Stripe et l'écriture de l'abonnement restent côté serveur.
+   Ce module décide aussi de l'accès à l'application : sans abonnement active,
+   trialing ou past_due confirmé par GET /api/billing/status, seule la page Forfaits
+   reste ouverte. Un membre invité accède à la boutique partagée uniquement si le
+   forfait Équipe de son propriétaire est actif (fonction my_team_memberships). */
 (function(){
   const PRIX = { solo:{month:4.9,year:49}, pro:{month:9.9,year:99}, team:{month:19.9,year:199} };
   const NOMS = { solo:"Solo", pro:"Gestion Pro", team:"Équipe" };
@@ -1435,14 +1497,26 @@ logoutButton.onclick = async () => {
     unpaid:"impayé", canceled:"résilié", incomplete:"paiement à finaliser",
     incomplete_expired:"paiement expiré", paused:"en pause", none:"aucun abonnement"
   };
+  const STATUTS_AUTORISES = new Set(["active", "trialing", "past_due"]);
   const statut = el("billingStatus");
   const notice = el("billingNotice");
   const portail = el("billingPortal");
   const cartes = [...document.querySelectorAll("#forfaits .plan")];
   const bascule = [...document.querySelectorAll("#forfaits .billing-toggle button")];
+  const paywall = {
+    bloc: el("accesRequis"), titre: el("accesTitre"), texte: el("accesTexte"),
+    souscrire: el("accesSouscrire"), connexion: el("accesConnexion"), inscription: el("accesInscription"),
+    reessayer: el("accesReessayer"), ouvrir: el("accesOuvrir")
+  };
   let periode = "month";
   let etat = null;
   let occupe = false;
+  // Contrôle d'accès
+  let verification = true;      // vérification en cours pour un nouveau compte
+  let idVerifie = null;         // compte auquel correspond `etat`
+  let espaceActif = null;       // { userId, ownerId } transmis après le choix de la boutique
+  let membresActifs = new Set(); // boutiques partagées avec forfait Équipe actif
+  let sequence = 0;
 
   function avertir(texte, ok){
     notice.hidden = !texte;
@@ -1450,19 +1524,23 @@ logoutButton.onclick = async () => {
     notice.classList.toggle("ok", Boolean(ok));
   }
 
-  async function jeton(){
+  async function session(){
     if (!shopPilotSupabase) return null;
     try {
       const { data } = await shopPilotSupabase.auth.getSession();
-      return data.session?.access_token || null;
+      return data.session || null;
     } catch { return null; }
   }
 
-  async function appel(chemin, options){
-    const token = await jeton();
+  async function jeton(){
+    return (await session())?.access_token || null;
+  }
+
+  async function appel(chemin, options, token){
+    if (token === undefined) token = await jeton();
     const headers = { Accept:"application/json", ...(options?.body ? {"Content-Type":"application/json"} : {}) };
     if (token) headers.Authorization = "Bearer " + token;
-    const r = await fetch(chemin, { credentials:"same-origin", ...options, headers });
+    const r = await fetch(chemin, { credentials:"same-origin", cache:"no-store", ...options, headers });
     let corps = {};
     try { corps = await r.json(); } catch {}
     return { ok:r.ok, status:r.status, corps };
@@ -1485,12 +1563,94 @@ logoutButton.onclick = async () => {
     return t;
   }
 
+  /* ---------- Contrôle d'accès ---------- */
+
+  function abonnementValide(s){
+    return Boolean(s && s.active === true && STATUTS_AUTORISES.has(s.status));
+  }
+
+  function evaluerAcces(){
+    if (!shopPilotSupabase) return { ok:false, raison:"service" };
+    if (verification) return { ok:false, raison:"verification" };
+    if (!etat) return { ok:false, raison:"echec" };
+    if (!etat.authenticated || !idVerifie) return { ok:false, raison:"connexion" };
+    if (etat.error) return { ok:false, raison:"echec" };
+    const espace = espaceActif && espaceActif.userId === idVerifie ? espaceActif.ownerId : idVerifie;
+    if (espace !== idVerifie) {
+      return membresActifs.has(espace) ? { ok:true, raison:"equipe" } : { ok:false, raison:"equipe_inactive" };
+    }
+    const s = etat.subscription;
+    if (abonnementValide(s)) return { ok:true, raison:"abonne" };
+    return { ok:false, raison: s && s.status && s.status !== "none" ? "inactif" : "aucun" };
+  }
+
+  function boutons(visibles){
+    for (const nom of ["souscrire", "connexion", "inscription", "reessayer", "ouvrir"]) {
+      paywall[nom].hidden = !visibles.includes(nom);
+    }
+  }
+
+  function appliquerAcces(){
+    const { ok, raison } = evaluerAcces();
+    const cible = accesShopPilot.definir(ok);
+    const b = paywall.bloc;
+    b.classList.toggle("verification", raison === "verification");
+    b.classList.toggle("ok", ok);
+
+    if (ok) {
+      paywall.titre.textContent = "✅ Abonnement actif";
+      paywall.texte.textContent = raison === "equipe"
+        ? "Vous accédez à la boutique partagée grâce au forfait Équipe de son propriétaire."
+        : "Toutes les sections de gestion de votre forfait sont accessibles.";
+      boutons(["ouvrir"]);
+    } else if (raison === "verification") {
+      paywall.titre.textContent = "Vérification de votre abonnement…";
+      paywall.texte.textContent = "Les sections de gestion s’ouvrent dès que votre abonnement est confirmé.";
+      boutons([]);
+    } else {
+      paywall.titre.textContent = "🔒 Abonnement requis";
+      const s = etat?.subscription;
+      const textes = {
+        service: "Le service de compte est indisponible : impossible de vérifier votre abonnement. Vérifiez Internet, puis rechargez la page.",
+        connexion: "Connectez-vous ou créez un compte, puis choisissez un forfait pour accéder au tableau de bord, aux produits, aux ventes et aux autres sections de gestion.",
+        echec: "Impossible de vérifier votre abonnement pour le moment" + (etat?.message ? " (" + etat.message + ")" : "") + ". Par sécurité, les sections de gestion restent fermées : réessayez dans un instant.",
+        aucun: "Votre compte n’a pas encore d’abonnement. Choisissez un forfait ci-dessous pour débloquer le tableau de bord, les produits, les ventes, les rapports et les autres sections de gestion.",
+        inactif: "Votre abonnement est " + (STATUTS[s?.status] || s?.status || "inactif") + ". Réactivez-le ou mettez à jour votre paiement pour retrouver l’accès aux sections de gestion.",
+        equipe_inactive: "La boutique partagée sélectionnée n’a pas de forfait Équipe actif. Choisissez votre propre boutique dans « Boutique active » ou souscrivez un forfait."
+      };
+      paywall.texte.textContent = textes[raison] || textes.aucun;
+      if (raison === "service") boutons([]);
+      else if (raison === "connexion") boutons(["connexion", "inscription"]);
+      else boutons(["souscrire", "reessayer"]);
+    }
+    if (cible) show(cible);
+    return ok;
+  }
+
+  // Le choix de la boutique active (propre boutique ou boutique partagée) change l'accès.
+  document.addEventListener("shoppilot:espace", e => {
+    espaceActif = e.detail || null;
+    appliquerAcces();
+  });
+
+  async function chargerMembres(token){
+    // Invitations reçues ; `access_active` est calculé côté base (forfait Équipe du propriétaire).
+    if (!shopPilotSupabase || !token) return new Set();
+    try {
+      const { data, error } = await shopPilotSupabase.rpc("my_team_memberships");
+      if (error || !Array.isArray(data)) return new Set();
+      return new Set(data.filter(m => m && m.access_active === true).map(m => m.owner_id));
+    } catch { return new Set(); }
+  }
+
+  /* ---------- Page Forfaits ---------- */
+
   function rendreForfaits(){
     bascule.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.interval === periode)));
     const config = etat?.config;
     const sub = etat?.subscription;
-    const actif = Boolean(sub?.active);
-    statut.textContent = texteStatut();
+    const actif = abonnementValide(sub);
+    statut.textContent = verification ? "Chargement de votre abonnement…" : texteStatut();
     portail.hidden = !(etat?.authenticated && sub?.hasCustomer && config?.portal);
 
     if (etat && config && !config.configured && !notice.dataset.retour) {
@@ -1516,14 +1676,35 @@ logoutButton.onclick = async () => {
       if (actif || ["unpaid","paused"].includes(sub?.status)) { bouton.textContent = "Changer via « Gérer mon abonnement »"; bouton.dataset.mode = "portal"; continue; }
       bouton.textContent = "Choisir " + NOMS[plan] + (periode === "year" ? " — annuel" : " — mensuel");
     }
+    appliquerAcces();
   }
 
-  async function chargerForfaits(){
+  // Relit le statut côté serveur. Renvoie true si l'accès est accordé.
+  async function chargerForfaits(forcerVerification){
+    const numero = ++sequence;
+    const s = await session();
+    const idCourant = s?.user?.id || null;
+    if (numero !== sequence) return accesShopPilot.autorise();
+    // Changement de compte (connexion, déconnexion) : on verrouille tout de suite.
+    if (idCourant !== idVerifie || forcerVerification) {
+      verification = Boolean(shopPilotSupabase);
+      if (idCourant !== idVerifie) { etat = null; membresActifs = new Set(); }
+      rendreForfaits();
+    }
+    let nouvelEtat = null;
+    let membres = new Set();
     try {
-      const { corps } = await appel("/api/billing/status", { method:"GET" });
-      etat = corps && corps.config ? corps : null;
-    } catch { etat = null; }
+      const { corps } = await appel("/api/billing/status", { method:"GET" }, s?.access_token || null);
+      nouvelEtat = corps && corps.config ? corps : null;
+      if (nouvelEtat?.authenticated && !nouvelEtat.error) membres = await chargerMembres(s?.access_token);
+    } catch { nouvelEtat = null; }
+    if (numero !== sequence) return accesShopPilot.autorise();
+    etat = nouvelEtat;
+    membresActifs = membres;
+    idVerifie = nouvelEtat?.authenticated ? idCourant : null;
+    verification = false;
     rendreForfaits();
+    return accesShopPilot.autorise();
   }
 
   async function ouvrirPortail(){
@@ -1560,18 +1741,52 @@ logoutButton.onclick = async () => {
     });
   }
 
-  // Retour depuis Stripe Checkout : message puis nettoyage de l'adresse.
+  paywall.souscrire.addEventListener("click", () => {
+    const liste = el("forfaitsListe");
+    liste.scrollIntoView({ block:"start", behavior:"smooth" });
+    const premier = [...liste.querySelectorAll("[data-action]")].find(b => !b.disabled);
+    if (premier) premier.focus({ preventScroll:true });
+  });
+  paywall.connexion.addEventListener("click", () => ouvrirCompte(false));
+  paywall.inscription.addEventListener("click", () => ouvrirCompte(true));
+  paywall.reessayer.addEventListener("click", () => chargerForfaits(true));
+  paywall.ouvrir.addEventListener("click", () => show("dashboard"));
+
+  // Les actions de gestion refusent de s'exécuter sans accès, même appelées directement.
+  for (const nom of ["ajouterProduit", "ajouterClient", "creerCommande", "changerCommande", "venteDirecte",
+    "recu", "sauvegarder", "restaurer", "exportCSV", "modifierStock", "modifierPrixAchat",
+    "verifierStockV7", "verifierStocksFaibles", "verifierStocks", "reapprovisionnerStock",
+    "ajouterFournisseur", "ajouterDepense"]) {
+    const origine = window[nom];
+    if (typeof origine !== "function") continue;
+    window[nom] = function(...args){
+      if (!accesShopPilot.autorise()) { accesShopPilot.bloquer(); return; }
+      return origine.apply(this, args);
+    };
+  }
+
+  // Retour depuis Stripe Checkout : message, nettoyage de l'adresse, puis relecture
+  // du statut jusqu'à ce que le webhook ait activé l'abonnement.
   const params = new URLSearchParams(window.location.search);
   const retour = params.get("abonnement");
+  let premierChargement = null;
   if (retour) {
     params.delete("abonnement");
     const reste = params.toString();
     history.replaceState(null, "", window.location.pathname + (reste ? "?" + reste : "") + "#forfaits");
     notice.dataset.retour = "1";
     if (retour === "succes") {
-      avertir("Paiement confirmé par Stripe. L’activation de votre forfait peut prendre quelques secondes.", true);
-      setTimeout(chargerForfaits, 4000);
-      setTimeout(() => { delete notice.dataset.retour; chargerForfaits(); }, 12000);
+      avertir("Paiement confirmé par Stripe. Activation de votre forfait en cours…", true);
+      premierChargement = (async () => {
+        for (let essai = 0; essai < 12; essai++) {
+          if (await chargerForfaits()) {
+            avertir("✅ Abonnement activé : toutes les sections de ShopPilot sont débloquées.", true);
+            return;
+          }
+          await new Promise(r => setTimeout(r, essai < 4 ? 2500 : 5000));
+        }
+        avertir("Paiement reçu, mais l’activation n’est pas encore confirmée. Patientez un instant puis cliquez sur « Vérifier à nouveau ».");
+      })();
     } else {
       avertir("Paiement annulé : aucun montant n’a été prélevé.");
       setTimeout(() => { delete notice.dataset.retour; rendreForfaits(); }, 8000);
@@ -1580,8 +1795,8 @@ logoutButton.onclick = async () => {
   if (window.location.hash === "#forfaits") show("forfaits");
 
   rendreForfaits();
-  if (shopPilotSupabase) shopPilotSupabase.auth.onAuthStateChange(() => setTimeout(chargerForfaits, 0));
-  chargerForfaits();
+  if (shopPilotSupabase) shopPilotSupabase.auth.onAuthStateChange(() => setTimeout(() => chargerForfaits(), 0));
+  if (!premierChargement) chargerForfaits();
 })();
 </script>
 </body>
