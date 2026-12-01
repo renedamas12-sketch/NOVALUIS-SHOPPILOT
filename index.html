@@ -46,6 +46,11 @@ small{color:#667}
 .notice{background:#fff6dd;color:#654d00;padding:12px;border-radius:8px}
 .notice.ok{background:#e6f4ea;color:#1f5f2f}
 .secondary{background:#e7edf8;color:#123b86}
+/* Essai gratuit 14 jours : divulgation très visible, affichée seulement si le serveur confirme l'éligibilité. */
+.essai-offre{border:3px solid #0a7a3d;background:#eafaf0;color:#0b3d22;border-radius:14px;padding:16px 18px;margin:6px 0 16px}
+.essai-offre h3{margin:0 0 8px;font-size:1.35em;color:#0a7a3d}
+.essai-offre ul{margin:6px 0 0;padding-left:20px}
+.essai-offre li{margin:4px 0}
 /* V14 : accès réservé aux abonnés. Sans abonnement valide, seule la page Forfaits reste visible. */
 body.acces-verrouille main section{display:none!important}
 body.acces-verrouille main section#forfaits{display:block!important}
@@ -339,6 +344,17 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
     <p id="billingStatus" role="status">Chargement de votre abonnement…</p>
     <p id="billingNotice" class="notice" hidden></p>
     <button type="button" id="billingPortal" class="secondary" hidden>Gérer mon abonnement (factures, paiement, résiliation)</button>
+  </div>
+
+  <div id="essaiOffre" class="essai-offre" role="note" aria-labelledby="essaiTitre" hidden>
+    <h3 id="essaiTitre">🎁 Essai gratuit de 14 jours</h3>
+    <ul>
+      <li><strong>14 jours gratuits</strong> sur le forfait Solo, Gestion Pro ou Équipe de votre choix.</li>
+      <li><strong>Carte bancaire demandée</strong> à l’inscription sur la page sécurisée Stripe. Rien n’est prélevé pendant l’essai.</li>
+      <li><strong>À la fin des 14 jours, le prix du forfait choisi est facturé automatiquement</strong> (<span id="essaiPrix">mensuel ou annuel</span>), puis à chaque renouvellement.</li>
+      <li><strong>Résiliez avant la fin de l’essai</strong> depuis « Gérer mon abonnement » et vous ne paierez rien.</li>
+    </ul>
+    <p><small>Offre réservée aux comptes qui n’ont jamais eu d’abonnement ShopPilot. Une seule période d’essai par compte.</small></p>
   </div>
 
   <div class="billing-toggle" role="group" aria-label="Périodicité de facturation">
@@ -1552,6 +1568,14 @@ logoutButton.onclick = async () => {
     if (etat.error === "migration_missing") return "Le suivi des abonnements n’est pas encore activé sur ce site.";
     if (etat.error) return etat.message || "Abonnement momentanément indisponible.";
     const s = etat.subscription;
+    if (s && s.status === "trialing" && s.plan) {
+      const fin = s.currentPeriodEnd ? new Date(s.currentPeriodEnd).toLocaleDateString("fr-FR") : null;
+      const prix = PRIX[s.plan]?.[s.interval === "year" ? "year" : "month"];
+      return "Essai gratuit en cours : " + NOMS[s.plan] + (fin ? " jusqu’au " + fin : "") + "."
+        + (s.cancelAtPeriodEnd
+          ? " Résiliation prévue à la fin de l’essai : aucun prélèvement."
+          : " Ensuite, " + (prix != null ? money(prix) + (s.interval === "year" ? " par an" : " par mois") : "le prix choisi") + " sera facturé automatiquement, sauf résiliation avant la fin.");
+    }
     if (!s || s.status === "none" || !s.plan) {
       return s && s.status !== "none" ? "Abonnement : " + (STATUTS[s.status] || s.status) + "." : "Aucun abonnement actif pour le moment.";
     }
@@ -1614,7 +1638,7 @@ logoutButton.onclick = async () => {
         service: "Le service de compte est indisponible : impossible de vérifier votre abonnement. Vérifiez Internet, puis rechargez la page.",
         connexion: "Connectez-vous ou créez un compte, puis choisissez un forfait pour accéder au tableau de bord, aux produits, aux ventes et aux autres sections de gestion.",
         echec: "Impossible de vérifier votre abonnement pour le moment" + (etat?.message ? " (" + etat.message + ")" : "") + ". Par sécurité, les sections de gestion restent fermées : réessayez dans un instant.",
-        aucun: "Votre compte n’a pas encore d’abonnement. Choisissez un forfait ci-dessous pour débloquer le tableau de bord, les produits, les ventes, les rapports et les autres sections de gestion.",
+        aucun: (etat?.trial?.eligible === true ? "Profitez de 14 jours gratuits (carte demandée, facturation automatique ensuite sauf résiliation). " : "") + "Votre compte n’a pas encore d’abonnement. Choisissez un forfait ci-dessous pour débloquer le tableau de bord, les produits, les ventes, les rapports et les autres sections de gestion.",
         inactif: "Votre abonnement est " + (STATUTS[s?.status] || s?.status || "inactif") + ". Réactivez-le ou mettez à jour votre paiement pour retrouver l’accès aux sections de gestion.",
         equipe_inactive: "La boutique partagée sélectionnée n’a pas de forfait Équipe actif. Choisissez votre propre boutique dans « Boutique active » ou souscrivez un forfait."
       };
@@ -1652,6 +1676,10 @@ logoutButton.onclick = async () => {
     const actif = abonnementValide(sub);
     statut.textContent = verification ? "Chargement de votre abonnement…" : texteStatut();
     portail.hidden = !(etat?.authenticated && sub?.hasCustomer && config?.portal);
+    // L'offre d'essai n'apparaît que si le serveur confirme l'éligibilité du compte.
+    const essai = Boolean(etat?.authenticated && !etat.error && etat.trial?.eligible === true && !actif && config?.checkout);
+    el("essaiOffre").hidden = !essai;
+    el("essaiPrix").textContent = periode === "year" ? "prix annuel" : "prix mensuel";
 
     if (etat && config && !config.configured && !notice.dataset.retour) {
       avertir("Configuration incomplète : le paiement en ligne n’est pas encore activé sur ce site. Les forfaits seront disponibles dès que l’administrateur aura terminé la configuration Stripe.");
@@ -1674,7 +1702,9 @@ logoutButton.onclick = async () => {
       if (etat.error) { bouton.textContent = "Indisponible"; bouton.disabled = true; continue; }
       if (courant) { bouton.textContent = "✓ Forfait actuel"; bouton.disabled = true; continue; }
       if (actif || ["unpaid","paused"].includes(sub?.status)) { bouton.textContent = "Changer via « Gérer mon abonnement »"; bouton.dataset.mode = "portal"; continue; }
-      bouton.textContent = "Choisir " + NOMS[plan] + (periode === "year" ? " — annuel" : " — mensuel");
+      bouton.textContent = essai
+        ? "Essai gratuit 14 jours — " + NOMS[plan] + " (puis " + money(prix) + (periode === "year" ? "/an)" : "/mois)")
+        : "Choisir " + NOMS[plan] + (periode === "year" ? " — annuel" : " — mensuel");
     }
     appliquerAcces();
   }
@@ -1776,11 +1806,13 @@ logoutButton.onclick = async () => {
     history.replaceState(null, "", window.location.pathname + (reste ? "?" + reste : "") + "#forfaits");
     notice.dataset.retour = "1";
     if (retour === "succes") {
-      avertir("Paiement confirmé par Stripe. Activation de votre forfait en cours…", true);
+      avertir("Inscription confirmée par Stripe. Activation de votre forfait ou de votre essai en cours…", true);
       premierChargement = (async () => {
         for (let essai = 0; essai < 12; essai++) {
           if (await chargerForfaits()) {
-            avertir("✅ Abonnement activé : toutes les sections de ShopPilot sont débloquées.", true);
+            avertir(etat?.subscription?.status === "trialing"
+              ? "✅ Essai gratuit de 14 jours activé : toutes les sections de ShopPilot sont débloquées."
+              : "✅ Abonnement activé : toutes les sections de ShopPilot sont débloquées.", true);
             return;
           }
           await new Promise(r => setTimeout(r, essai < 4 ? 2500 : 5000));
@@ -1788,7 +1820,7 @@ logoutButton.onclick = async () => {
         avertir("Paiement reçu, mais l’activation n’est pas encore confirmée. Patientez un instant puis cliquez sur « Vérifier à nouveau ».");
       })();
     } else {
-      avertir("Paiement annulé : aucun montant n’a été prélevé.");
+      avertir("Paiement annulé : aucun montant n’a été prélevé." + (etat?.trial?.eligible !== false ? " Si vous étiez éligible, votre essai gratuit reste disponible." : ""));
       setTimeout(() => { delete notice.dataset.retour; rendreForfaits(); }, 8000);
     }
   }

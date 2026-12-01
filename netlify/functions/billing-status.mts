@@ -11,7 +11,9 @@ import {
   failure,
   json,
   readOwnSubscription,
+  TRIAL_DAYS,
   secretsPresence,
+  trialEligibleSafe,
   verifyUser,
 } from "../../lib/billing.js";
 
@@ -28,7 +30,10 @@ export default async (req: Request) => {
 
     const row = await readOwnSubscription(user, token);
     const status = row?.status ?? "none";
+    // Éligibilité à l'essai calculée côté serveur : l'offre n'est affichée que si true.
+    const trialEligible = ENTITLED_STATUSES.has(status) ? false : await trialEligibleSafe(user, row);
     return json({
+      trial: { eligible: trialEligible, days: TRIAL_DAYS },
       config,
       runtimeSecrets,
       authenticated: true,
