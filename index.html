@@ -8,6 +8,14 @@
 <title>ShopPilot V14 — Équipe et forfaits</title>
 
   <style>
+#sp-presentation{max-width:950px;margin:16px auto;padding:20px 16px;color:#17243a}
+body:not(.acces-verrouille) #sp-presentation{display:none}
+#sp-presentation .sp-intro{background:#fff;border:1px solid #dce3ed;border-radius:16px;padding:20px}
+#sp-presentation h2{color:#123b86;font-size:clamp(24px,5vw,36px);line-height:1.2;margin:0 0 12px}
+#sp-presentation p,#sp-presentation li{line-height:1.55}
+#sp-presentation ul{padding-left:22px}
+#sp-presentation .sp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+#sp-presentation .sp-secondary{background:#e7edf8;color:#123b86}
 *{box-sizing:border-box}
 body{margin:0;background:#f3f6fb;color:#17243a;font-family:Arial,sans-serif}
 header{background:#123b86;color:white;padding:22px 16px}
@@ -106,6 +114,22 @@ p.nom + " : " + (p.stock ?? p.quantite ?? 0) +
 <title>ShopPilot V11</title>
 <p>Gestion intelligente de votre boutique</p>
 </header>
+<div id="sp-presentation" role="region" aria-labelledby="sp-titre">
+  <div class="sp-intro">
+    <h2 id="sp-titre">ShopPilot V14, la gestion de boutique sur téléphone</h2>
+    <p>ShopPilot aide les commerçants à suivre leurs produits, leurs stocks et leurs ventes depuis leur navigateur.</p>
+    <ul>
+      <li>Enregistrer les ventes et préparer les reçus.</li>
+      <li>Suivre les clients, les commandes et les dépenses selon le forfait.</li>
+      <li>Repérer les stocks faibles et consulter les rapports selon le forfait.</li>
+    </ul>
+    <div class="sp-actions">
+      <button type="button" onclick="ouvrirCompte(true)">Créer un compte</button>
+      <button type="button" class="sp-secondary" onclick="show('forfaits')">Voir les forfaits</button>
+      <button type="button" class="sp-secondary" onclick="ouvrirCompte(false)">Me connecter</button>
+    </div>
+  </div>
+</div>
 <main>
 <nav>
 <button data-protege onclick="show('dashboard')">Accueil</button>
