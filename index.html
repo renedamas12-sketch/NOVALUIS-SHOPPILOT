@@ -1276,9 +1276,9 @@ async function synchroniserDonneesCloud(user){
 let shopPilotSupabase;
 try {
   shopPilotSupabase = window.supabase.createClient(
-    "https://nquqlrdqiibcvflmzoiv.supabase.co",
-    "sb_publishable_ovlXOGeQ5Umej6DwRPT7mQ_qeklV1nb"
-  );
+    "https://odugnpafmxinajavxvxl.supabase.co",
+  "sb_publishable_bBCOh-f4MUlVlM5Md2EPZQ_xA_dKnwr"
+   );
   shopPilotSupabase.auth.onAuthStateChange((_event, session) => {
     const etaitConnecte = Boolean(utilisateur);
     utilisateur = session?.user ?? null;
